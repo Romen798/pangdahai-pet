@@ -12,6 +12,7 @@ const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
 const { startDrag, nextPosition, clampToWorkArea } = require('./drag');
 const { detectEdge, dockPosition } = require('./dock');
+const { PET_SCENES, TALK_SCENES, catalog, addLine, removeLine, normalizeMap } = require('./lines');
 const { HookServer } = require('./hookServer');
 const { PluginHost } = require('./plugins/host');
 
@@ -65,7 +66,9 @@ let data = {
   // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
   plugins: {},
   // 用户在面板上给插件填的设置：{ 插件id: { key: value } }
-  pluginSettings: {}
+  pluginSettings: {},
+  // 用户自己写的台词：{ pet: {场景:[句子]}, talk: {...}, 插件id: {...} }
+  customLines: { pet: {}, talk: {} }
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -90,6 +93,14 @@ function loadData() {
       data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }, d.pet || {});
       data.plugins = (d.plugins && typeof d.plugins === 'object' && !Array.isArray(d.plugins)) ? d.plugins : {};
       data.pluginSettings = (d.pluginSettings && typeof d.pluginSettings === 'object' && !Array.isArray(d.pluginSettings)) ? d.pluginSettings : {};
+      data.customLines = { pet: {}, talk: {} };
+      if (d.customLines && typeof d.customLines === 'object') {
+        for (const k of Object.keys(d.customLines)) {
+          if (k === 'pet' || k === 'talk' || /^[a-z0-9][a-z0-9-]*$/.test(k)) {
+            data.customLines[k] = normalizeMap(d.customLines[k]);
+          }
+        }
+      }
     }
   } catch (e) { /* 首次运行没有文件 */ }
 }
@@ -870,7 +881,8 @@ function initPlugins() {
     storeGet: (id) => (data.plugins && data.plugins[id]) || {},
     storeSet: (id, obj) => { data.plugins[id] = obj; saveData(); },
     settingsGet: (id) => (data.pluginSettings && data.pluginSettings[id]) || {},
-    settingsSet: (id, obj) => { data.pluginSettings[id] = obj; saveData(); }
+    settingsSet: (id, obj) => { data.pluginSettings[id] = obj; saveData(); },
+    linesGet: (id, scene) => ((data.customLines && data.customLines[id]) || {})[scene] || []
   });
   pluginHost.bind(engine);
   try {
@@ -892,8 +904,8 @@ if (!gotLock) {
     loadData();
     // 老存档里可能已经掉到个位数，启动时抬回下限：让"哄她"这件事有救
     const savedMood = data.settings.mood;
-    engine = new PetEngine({ mood: savedMood == null ? 60 : Math.max(MOOD_DECAY_FLOOR, savedMood) });
-    talker = new PetTalker();
+    engine = new PetEngine({ mood: savedMood == null ? 60 : Math.max(MOOD_DECAY_FLOOR, savedMood), customLines: data.customLines.pet });
+    talker = new PetTalker({ customLines: data.customLines.talk });
     if (data.settings.autoStart) {
       app.setLoginItemSettings({ openAtLogin: true, path: process.execPath, args: [app.getAppPath()] });
     }

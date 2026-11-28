@@ -10,6 +10,8 @@
 
 'use strict';
 
+const { mergePool } = require('./lines');
+
 const POOLS = {
   done: ['这条过了。', '干完了，歇会儿。', '收工。', '跑完了，没炸。'],
   errorRecover: ['缓过来了。', '刚才那下挺吓人。'],
@@ -48,6 +50,8 @@ class PetTalker {
     this.lastActivity = t;
     this.lastSayAt = t;          // 刚启动的 6 分钟内不说话
     this.lastKind = {};
+    // 用户自定义的主动台词：{ 场景: [句子] }，没填就只用默认池
+    this.customLines = (opts.customLines && typeof opts.customLines === 'object') ? opts.customLines : {};
     this.nudged = false;
     this.greetedDay = null;
     this.lateDay = null;
@@ -70,8 +74,9 @@ class PetTalker {
   _gapOk(t) { return t - this.lastSayAt >= this.cfg.minGapMs; }
 
   _emit(kind, t) {
-    const text = pick(POOLS[kind], this.lastKind[kind]);
-    this.lastKind[kind] = POOLS[kind].indexOf(text);
+    const pool = mergePool(POOLS[kind], this.customLines[kind]);
+    const text = pick(pool, this.lastKind[kind]);
+    this.lastKind[kind] = pool.indexOf(text);
     this.lastSayAt = t;
     return { kind, text };
   }
