@@ -1,0 +1,15 @@
+{
+  "id": "water-reminder",
+  "name": "喝水提醒",
+  "version": "1.0.0",
+  "host": "1.x",
+  "description": "按间隔喊你喝水，记今日杯数/毫升，面板画近 7 天喝水量",
+  "author": "Romen798",
+  "permissions": ["say", "activity", "commands", "storage", "settings"],
+  "settings": [
+    { "key": "intervalMin", "label": "间隔分钟", "type": "number", "min": 15, "max": 240, "default": 60 },
+    { "key": "cupMl", "label": "一杯 ml", "type": "number", "min": 100, "max": 600, "default": 250 },
+    { "key": "goalMl", "label": "目标 ml", "type": "number", "min": 500, "max": 4000, "default": 2000 }
+  ],
+  "entry": "index.js"
+}

@@ -275,7 +275,7 @@ class PluginHost {
           const label = text(b.label, 8);
           const value = Number(b.value);
           if (!label || !Number.isFinite(value) || value < 0) continue;
-          clean.push({ label, value: Math.min(999, Math.round(value)) });
+          clean.push({ label, value: Math.min(9999, Math.round(value)) });
         }
         rec.bars = clean;
         return true;
