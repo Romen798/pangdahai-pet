@@ -40,6 +40,15 @@ let dockHideAt = 0;
 let dockAnim = null;
 const DOCK_DELAY = 2200;      // 鼠标离开后多久收起
 const DOCK_SLIDE_MS = 220;    // 滑进滑出的时长
+// 桌面巡游：让窗口自己按路径移动，鱼还是那只鱼，只是换了个地方
+let swimOn = false;
+let swimTimer = null;
+let swimState = null;
+let swimTickN = 0;
+const SWIM_TICK_MS = 33;      // 30fps 足够，setPosition 实测 0.76ms
+const SWIM_SPEED_MIN = 55;
+const SWIM_SPEED_MAX = 105;
+const SWIM_MARGIN = 12;
 let ringGuard = null;
 let currentRing = null;
 let engine = null;
@@ -60,7 +69,8 @@ let data = {
     mute: false, autoStart: false, petX: null, petY: null,
     skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
     // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
-    quiet: false, clickThrough: true, dockEdge: null
+    // swim：桌面巡游，让胖鱼自己沿着路径游
+    quiet: false, clickThrough: true, dockEdge: null, swim: false
   },
   pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
   // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
@@ -84,7 +94,7 @@ function loadData() {
       data.settings = Object.assign({
         mute: false, autoStart: false, petX: null, petY: null,
         skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
-        quiet: false, clickThrough: true, dockEdge: null
+        quiet: false, clickThrough: true, dockEdge: null, swim: false
       }, d.settings || {});
       // 老存档没有皮肤字段：默认给鲸尾（用户当前选的那套），以后换成别的不受影响
       if (!data.settings.skin) data.settings.skin = 'whale';
@@ -292,6 +302,7 @@ function createPet() {
     if (engine) {
       try { petWin.webContents.send('pet:state', Object.assign({ changed: true }, engine.snapshot())); } catch (e) { /* 忽略 */ }
     }
+    if (data.settings.swim) setTimeout(() => { if (petWin && !petWin.isDestroyed() && !swimOn) startSwim(false); }, 1200);
   });
   petWin.on('closed', () => { petWin = null; });
 }
@@ -666,7 +677,14 @@ function refreshTrayMenu() {
       click: () => { if (!petWin) createPet(); else if (petWin.isVisible()) petWin.hide(); else petWin.show(); }
     },
     { label: '外观', submenu: look },
-    { label: '喂她一条鱼干', click: () => feedPet() },
+    {
+      label: '让她在桌面上游',
+      type: 'checkbox',
+      checked: swimOn,
+      click: (it) => setSwim(it.checked)
+    },
+    {
+      label: '喂她一条鱼干', click: () => feedPet() },
     { label: gameWin ? '游戏开着（点一下切过去）' : '玩一局 · 大鱼吃小鱼', click: () => openGame() },
     {
       label: '今天：摸 ' + (data.pet ? data.pet.pokes : 0) + ' 下 · 鱼干 ' + (data.pet ? data.pet.feeds : 0) + ' 条 · 最高 ' + (data.pet ? data.pet.gameBest || 0 : 0) + ' 分',
@@ -833,6 +851,140 @@ function applyDock(bounds) {
   return petWin.getBounds();
 }
 
+/* ---------------- 桌面巡游 ---------------- */
+
+function swimArea() {
+  if (!petWin) return screen.getPrimaryDisplay().workArea;
+  const b = petWin.getBounds();
+  return screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }).workArea;
+}
+
+function swimLimits(area, size) {
+  const w = (size && size.width) || 260;
+  const h = (size && size.height) || 330;
+  const maxX = area.x + area.width - w - SWIM_MARGIN;
+  const maxY = area.y + area.height - h - SWIM_MARGIN;
+  return {
+    minX: area.x + SWIM_MARGIN,
+    maxX: Math.max(area.x + SWIM_MARGIN, maxX),
+    minY: area.y + SWIM_MARGIN,
+    maxY: Math.max(area.y + SWIM_MARGIN, maxY)
+  };
+}
+
+function pickSwimTarget() {
+  if (!petWin || !swimState) return;
+  const b = petWin.getBounds();
+  const lim = swimLimits(swimArea(), b);
+  const px = swimState.x === undefined ? b.x : swimState.x;
+  const py = swimState.y === undefined ? b.y : swimState.y;
+  let tx = px;
+  let ty = py;
+  // 随机挑一个至少隔开一段的落点，避免原地小幅抖动
+  for (let i = 0; i < 8; i++) {
+    tx = lim.minX + Math.random() * Math.max(1, lim.maxX - lim.minX);
+    ty = lim.minY + Math.random() * Math.max(1, lim.maxY - lim.minY);
+    if (Math.hypot(tx - px, ty - py) > 180) break;
+  }
+  swimState.tx = tx;
+  swimState.ty = ty;
+  swimState.speed = SWIM_SPEED_MIN + Math.random() * (SWIM_SPEED_MAX - SWIM_SPEED_MIN);
+}
+
+function sendSwim(on, tilt) {
+  if (!petWin || petWin.isDestroyed()) return;
+  try {
+    petWin.webContents.send('pet:swim', {
+      on: !!on,
+      tilt: Number(tilt || 0).toFixed(1),
+      t: Date.now()
+    });
+  } catch (e) { /* 窗口正在销毁 */ }
+}
+
+function startSwim(silent) {
+  if (!petWin || petWin.isDestroyed() || swimOn) return;
+  swimOn = true;
+  data.settings.swim = true;
+  data.settings.dockEdge = null;
+  dockEdge = null;
+  dockHidden = false;
+  dockHideAt = 0;
+  cancelDockAnim();
+  if (!petWin.isVisible()) petWin.show();
+  const b = petWin.getBounds();
+  swimState = { x: b.x, y: b.y, tx: b.x, ty: b.y, vx: 0, vy: 0, speed: 80 };
+  pickSwimTarget();
+  swimTickN = 0;
+  sendSwim(true, 0);
+  if (swimTimer) clearInterval(swimTimer);
+  swimTimer = setInterval(swimTick, SWIM_TICK_MS);
+  if (!silent) saveData();
+  refreshTrayMenu();
+  if (!silent && panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
+}
+
+function swimTick() {
+  if (!swimOn || !petWin || petWin.isDestroyed()) {
+    stopSwim(true);
+    return;
+  }
+  if (dragState) return;   // 用户正在拖她，巡游让路
+  const b = petWin.getBounds();
+  if (!swimState) return;
+  swimState.x = b.x;
+  swimState.y = b.y;
+  const lim = swimLimits(swimArea(), b);
+  const dx = swimState.tx - swimState.x;
+  const dy = swimState.ty - swimState.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 8) pickSwimTarget();
+  const nowDx = swimState.tx - swimState.x;
+  const nowDy = swimState.ty - swimState.y;
+  const nowDist = Math.max(1, Math.hypot(nowDx, nowDy));
+  const step = swimState.speed * (SWIM_TICK_MS / 1000);
+  swimState.vx = (nowDx / nowDist) * swimState.speed;
+  swimState.vy = (nowDy / nowDist) * swimState.speed;
+  let nx = swimState.x + (nowDx / nowDist) * step;
+  let ny = swimState.y + (nowDy / nowDist) * step;
+  nx = Math.min(lim.maxX, Math.max(lim.minX, nx));
+  ny = Math.min(lim.maxY, Math.max(lim.minY, ny));
+  if (Math.abs(nx - b.x) >= 0.5 || Math.abs(ny - b.y) >= 0.5) {
+    petWin.setPosition(Math.round(nx), Math.round(ny));
+  }
+  swimTickN++;
+  if (swimTickN % 4 === 0) {
+    const tilt = Math.max(-6, Math.min(6, swimState.vx / 22));
+    sendSwim(true, tilt);
+  }
+}
+
+function stopSwim(silent) {
+  if (swimTimer) { clearInterval(swimTimer); swimTimer = null; }
+  const wasOn = swimOn;
+  swimOn = false;
+  swimState = null;
+  if (petWin && !petWin.isDestroyed()) {
+    const b = petWin.getBounds();
+    data.settings.petX = b.x;
+    data.settings.petY = b.y;
+    sendSwim(false, 0);
+  }
+  if (data.settings.swim) data.settings.swim = false;
+  if (!silent) {
+    saveData();
+    refreshTrayMenu();
+    if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
+  } else if (wasOn) {
+    saveData();
+  }
+}
+
+function setSwim(on) {
+  if (on) startSwim(false);
+  else stopSwim(false);
+}
+
 function startLoop() {
   let n = 0;
   loop = setInterval(() => {
@@ -840,7 +992,7 @@ function startLoop() {
     let c = null;
     try { c = screen.getCursorScreenPoint(); } catch (e) { c = null; }
 
-    if (!dragState) dockTick(c);
+    if (!dragState && !swimOn) dockTick(c);
 
     if (dragState && !dragTimer && petWin && c) {
       const dx = c.x - dragState.cx;
@@ -925,6 +1077,7 @@ if (!gotLock) {
 
   // 心情落盘：只在退出时写一次，避免每次互动都刷盘
   app.on('before-quit', () => {
+    if (swimOn) stopSwim(true);
     if (bridge) bridge.stop();
     if (tasker) tasker.stop();
     if (hookServer) hookServer.stop();
@@ -1018,7 +1171,7 @@ registerIpc({
   refreshTrayMenu, petName, applyPetName,
   openGame, openPanel, dismissRing,
   currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText,
-  setQuiet, setClickThrough, broadcastQuiet,
+  setQuiet, setClickThrough, broadcastQuiet, setSwim,
 
   get data() { return data; },
   get petWin() { return petWin; },

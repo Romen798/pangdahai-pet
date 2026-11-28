@@ -705,6 +705,23 @@
     else if (p.kind === 'bubbles') bubbles(p.count || 3);
   });
 
+  // 主进程在巡游时每 4 帧报一次方向和速度；这里只管把身体倾斜、尾巴摆快
+  let lastSwimBubbleAt = 0;
+  on('onSwim', (p) => {
+    const on = !!(p && p.on);
+    document.body.classList.toggle('swimming', on);
+    if (!on) {
+      document.body.style.setProperty('--swim-tilt', '0deg');
+      return;
+    }
+    const tilt = Number(p.tilt) || 0;
+    document.body.style.setProperty('--swim-tilt', tilt.toFixed(1) + 'deg');
+    if (Date.now() - lastSwimBubbleAt > 2800) {
+      lastSwimBubbleAt = Date.now();
+      bubbles(1);
+    }
+  });
+
   on('onName', (p) => {
     if (!p || !p.name) return;
     selfName = p.name;

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   onAskOpen: (cb) => ipcRenderer.on('pet:ask:open', () => cb()),
   onSay: (cb) => ipcRenderer.on('pet:say', (e, p) => cb(p)),
   onFx: (cb) => ipcRenderer.on('pet:fx', (e, p) => cb(p)),
+  onSwim: (cb) => ipcRenderer.on('pet:swim', (e, p) => cb(p)),
 
   dragStart: () => ipcRenderer.send('drag:start'),
   dragEnd: () => ipcRenderer.send('drag:end'),

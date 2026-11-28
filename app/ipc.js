@@ -58,6 +58,7 @@ function registerIpc(ctx) {
     // 这两项除了落盘，还要通知桌宠并立刻重设窗口穿透，比普通设置多做两件事
     if (k === 'quiet') return setQuiet(v);
     if (k === 'clickThrough') return setClickThrough(v);
+    if (k === 'swim') return ctx.setSwim ? ctx.setSwim(!!v) : null;
     data.settings[k] = v;
     if (k === 'autoStart') {
       app.setLoginItemSettings({ openAtLogin: !!v, path: process.execPath, args: [app.getAppPath()] });
