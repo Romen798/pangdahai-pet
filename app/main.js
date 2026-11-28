@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, screen, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { PetEngine } = require('./petState');
+const { PetEngine, MOOD_DECAY_FLOOR } = require('./petState');
 const { PetBridge } = require('./petBridge');
 const { PetChat } = require('./petChat');
 const { PetTalker } = require('./petTalker');
@@ -760,7 +760,9 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     loadData();
-    engine = new PetEngine({ mood: data.settings.mood });
+    // 老存档里可能已经掉到个位数，启动时抬回下限：让"哄她"这件事有救
+    const savedMood = data.settings.mood;
+    engine = new PetEngine({ mood: savedMood == null ? 60 : Math.max(MOOD_DECAY_FLOOR, savedMood) });
     talker = new PetTalker();
     if (data.settings.autoStart) {
       app.setLoginItemSettings({ openAtLogin: true, path: process.execPath, args: [app.getAppPath()] });

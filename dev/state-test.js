@@ -105,8 +105,26 @@ check('心情随摸头上涨、封顶 100', () => {
   assert.ok(e.snapshot().mood <= 100);
 });
 
-check('mood 为 0 时不出现负数', () => {
-  const e = new PetEngine({ now, mood: 2 });
+check('心情随时间回落，但一晚没陪也不会掉到 30 以下', () => {
+  const e = new PetEngine({ now, mood: 60 });
+  advance(20 * 60 * 60 * 1000);   // 20 小时
+  e.tick();
+  assert.strictEqual(e.snapshot().mood, 30, '回落要有下限，不能冷暴力');
+});
+
+check('心情差时戳身子：台词轮着来，摸头依然管用', () => {
+  const LOW = ['没心情。', '让我缓会儿。', '今天有点丧。', '不太想动。', '别闹，我发会儿呆。'];
+  const e = new PetEngine({ now, mood: 10 });
+  const r = e.push('poke', { zone: 'body' });
+  assert.strictEqual(r.state, 'attention');
+  assert.ok(LOW.indexOf(r.line) >= 0, '应该是低心情台词，实际「' + r.line + '」');
+  const before = r.mood;
+  const h = e.push('poke', { zone: 'head' });
+  assert.strictEqual(h.state, 'happy', '摸头不该被心情差挡掉');
+  assert.ok(h.mood > before, '摸头要回一点心情');
+});
+
+check('mood 为 0 时不出现负数', () => {  const e = new PetEngine({ now, mood: 2 });
   advance(5000);
   for (let i = 0; i < 6; i++) { e.push('poke', { zone: 'tail' }); advance(2000); }
   assert.ok(e.snapshot().mood >= 0);

@@ -395,7 +395,7 @@ check('settings：清单声明两个数，面板拿到默认值，改完 clamp �
       { key: 'a', label: '甲', min: 1, max: 10, default: 3 },
       { key: 'b', label: '乙', min: 0, max: 100, default: 50 }
     ]
-  }), 'exports.activate = (ctx) => { global.__cfgctx = ctx; };');
+  }), 'exports.activate = (ctx) => { global.__cfgctx = ctx; global.__changed = []; ctx.settings.onChange((k, v) => global.__changed.push([k, v])); };');
   const cfg = {};
   const { host } = newHost(null, cfg);
   assert.strictEqual(host.load(dir).ok, true);
@@ -410,6 +410,7 @@ check('settings：清单声明两个数，面板拿到默认值，改完 clamp �
   assert.strictEqual(host.setSetting('cfg', 'a', 'abc').ok, false);
   assert.strictEqual(host.setSetting('cfg', 'nope', 1).ok, false);
   assert.strictEqual(global.__cfgctx.settings.get('a'), 10, '插件立刻读得到新值');
+  assert.deepStrictEqual(global.__changed, [['a', 10]], '改完要通知插件，好回一句话');
 });
 
 check('settings：清单写了设置但没申请 settings 能力 → 装不上', () => {

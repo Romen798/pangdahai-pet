@@ -97,7 +97,7 @@ class PluginHost {
       return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
     }
 
-    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null, bars: [] };
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null, bars: [], settingsListeners: [] };
     rec.settingsDef = m.settings || [];
     rec.settingsVal = this._valuesOf(m.id, rec.settingsDef);
     this.plugins.set(m.id, rec);
@@ -179,6 +179,10 @@ class PluginHost {
     const flat = {};
     rec.settingsVal.forEach((v) => { flat[v.key] = v.value; });
     try { this.settingsSet(id, flat); } catch (e) { this.log('设置落盘失败：' + e.message); }
+    // 通知插件：回调抛错只记一行，不影响面板
+    for (const fn of rec.settingsListeners) {
+      try { fn(def.key, value); } catch (e) { this.log('plugin ' + id + ' 设置回调抛错：' + e.message); }
+    }
     return { ok: true, value };
   }
 
@@ -262,6 +266,11 @@ class PluginHost {
           const out = {};
           rec.settingsVal.forEach((v) => { out[v.key] = v.value; });
           return out;
+        },
+        // 设置改完通知一声：插件可以借这个机会说句「改成 40 分钟了」
+        onChange: (fn) => {
+          if (typeof fn === 'function') rec.settingsListeners.push(fn);
+          return true;
         }
       };
     }

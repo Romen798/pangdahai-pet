@@ -30,6 +30,8 @@ const STREAK_LIMIT = 4;          // 几连点算手欠
 const IDLE_TO_SLEEPY_MS = 100000; // 100 秒没人理就困
 const REMOTE_TIMEOUT_MS = 45000;  // working/thinking 没新消息就回落
 const ERROR_HOLD_MS = 12000;      // error 状态自己撑多久
+// 心情随时间回落的下限：不由「陪得少」把鲸鱼磨到 0——她可以没精神，但不该永远哄不好
+const MOOD_DECAY_FLOOR = 30;
 
 // 活动层：只回答"她在干什么"，不参与表情优先级。
 // 取值收窄成白名单，插件传花活也只会落到 custom，渲染端不用做防御。
@@ -48,7 +50,9 @@ const LINES = {
   sleepy: ['困了，别吵。', '我眯会儿。', '灯关了再叫我。'],
   working: ['干活呢，别打扰。', '进度我盯着。', '这条还在跑。'],
   thinking: ['让我想想。', '别催。', '脑子里在排队。'],
-  error: ['出岔子了。', '这条没过。', '卡住了。']
+  error: ['出岔子了。', '这条没过。', '卡住了。'],
+  // 心情差时的台词：不是骂人，只是没精神；比一句冷冰冰的「没心情」多点人味
+  low: ['没心情。', '让我缓会儿。', '今天有点丧。', '不太想动。', '别闹，我发会儿呆。']
 };
 
 const REMOTE_MAP = {
@@ -221,14 +225,15 @@ class PetEngine {
         this.mood = clamp(this.mood - 5, 0, 100);
         return this._set('annoyed', this._line('annoyed'), false);
       }
-      if (this.mood < 30) {
-        // 心情差的时候，摸头也只是勉强搭理
-        this.mood = clamp(this.mood + 1, 0, 100);
-        return this._set('attention', '没心情。', false);
-      }
       if (zone === 'head') {
+        // 摸头永远管用：心情再差，被摸一下也会好一点
         this.mood = clamp(this.mood + 3, 0, 100);
         return this._set('happy', this._line('happy'), false);
+      }
+      if (this.mood < 30) {
+        // 心情差的时候，戳身子只是勉强搭理
+        this.mood = clamp(this.mood + 1, 0, 100);
+        return this._set('attention', this._line('low'), false);
       }
       this.mood = clamp(this.mood + 2, 0, 100);
       return this._set('attention', this._line('attention'), false);
@@ -324,8 +329,8 @@ class PetEngine {
     const dt = Math.max(0, t - this.lastTick);
     this.lastTick = t;
 
-    // 心情缓慢回落，约 -6/小时：够慢，不然一天就被磨平
-    this.mood = clamp(this.mood - (6 * dt) / 3600000, 0, 100);
+    // 心情缓慢回落，约 -6/小时，但落到 30 就停：再低只是没精神，不该变成冷暴力
+    this.mood = clamp(this.mood - (6 * dt) / 3600000, MOOD_DECAY_FLOOR, 100);
 
     // 活动过期：没人续期就自己消失，避免"一直在构建"挂一整天
     let activityChanged = false;
@@ -363,5 +368,5 @@ class PetEngine {
 
 module.exports = {
   PetEngine, PRIORITY, LINES,
-  ACTIVITY_KINDS, ACTIVITY_TTL_DEFAULT_MS, ACTIVITY_TTL_MAX_MS
+  ACTIVITY_KINDS, ACTIVITY_TTL_DEFAULT_MS, ACTIVITY_TTL_MAX_MS, MOOD_DECAY_FLOOR
 };
