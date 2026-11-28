@@ -710,17 +710,16 @@
     else if (p.kind === 'bubbles') bubbles(p.count || 3);
   });
 
-  // 主进程在巡游时每 4 帧报一次方向和速度；这里只管把身体倾斜、尾巴摆快
+  // 主进程在巡游时每 4 帧报一次方向；这里切到侧游精灵图并左右翻转
   let lastSwimBubbleAt = 0;
   on('onSwim', (p) => {
     const on = !!(p && p.on);
     document.body.classList.toggle('swimming', on);
     if (!on) {
-      document.body.style.setProperty('--swim-tilt', '0deg');
+      document.body.style.setProperty('--swim-dir', '1');
       return;
     }
-    const tilt = Number(p.tilt) || 0;
-    document.body.style.setProperty('--swim-tilt', tilt.toFixed(1) + 'deg');
+    document.body.style.setProperty('--swim-dir', p.dir === -1 ? '-1' : '1');
     if (Date.now() - lastSwimBubbleAt > 2800) {
       lastSwimBubbleAt = Date.now();
       bubbles(1);

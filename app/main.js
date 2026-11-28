@@ -909,12 +909,12 @@ function pickSwimTarget() {
   swimState.speed = SWIM_SPEED_MIN + Math.random() * (SWIM_SPEED_MAX - SWIM_SPEED_MIN);
 }
 
-function sendSwim(on, tilt) {
+function sendSwim(on, dir) {
   if (!petWin || petWin.isDestroyed()) return;
   try {
     petWin.webContents.send('pet:swim', {
       on: !!on,
-      tilt: Number(tilt || 0).toFixed(1),
+      dir: dir === -1 ? -1 : 1,
       t: Date.now()
     });
   } catch (e) { /* 窗口正在销毁 */ }
@@ -931,10 +931,10 @@ function startSwim(silent) {
   cancelDockAnim();
   if (!petWin.isVisible()) petWin.show();
   const b = petWin.getBounds();
-  swimState = { x: b.x, y: b.y, tx: b.x, ty: b.y, vx: 0, vy: 0, speed: 80 };
+  swimState = { x: b.x, y: b.y, tx: b.x, ty: b.y, vx: 0, vy: 0, speed: 80, dir: 1 };
   pickSwimTarget();
   swimTickN = 0;
-  sendSwim(true, 0);
+  sendSwim(true, 1);
   if (swimTimer) clearInterval(swimTimer);
   swimTimer = setInterval(swimTick, SWIM_TICK_MS);
   if (data.settings.pond) ensurePond();
@@ -973,8 +973,10 @@ function swimTick() {
   }
   swimTickN++;
   if (swimTickN % 4 === 0) {
-    const tilt = Math.max(-6, Math.min(6, swimState.vx / 22));
-    sendSwim(true, tilt);
+    // 侧游精灵图按水平速度决定朝左还是朝右
+    if (swimState.vx > 2) swimState.dir = 1;
+    else if (swimState.vx < -2) swimState.dir = -1;
+    sendSwim(true, swimState.dir);
   }
   if (data.settings.pond) pondTick();
 }
@@ -992,7 +994,7 @@ function stopSwim(silent, preserveSettings) {
     const b = petWin.getBounds();
     data.settings.petX = b.x;
     data.settings.petY = b.y;
-    sendSwim(false, 0);
+    sendSwim(false, 1);
   }
   if (data.settings.swim && !preserveSettings) data.settings.swim = false;
   if (!silent) {
