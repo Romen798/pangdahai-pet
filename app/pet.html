@@ -217,6 +217,25 @@
     50%      { transform: rotate(4deg); }
   }
 
+  /* ---------- 桌面巡游：身体朝游动方向偏一点，尾巴摆得更快 ---------- */
+  body.swimming #pet,
+  body.swimming #petFallback {
+    transform: rotate(var(--swim-tilt, 0deg));
+    transition: transform .3s linear;
+  }
+  body.swimming #whole,
+  body.swimming #petFallback .whole {
+    animation-duration: 2.1s;
+  }
+  body.swimming #tail,
+  body.swimming #petFallback .tail {
+    animation: swimTail 1.05s ease-in-out infinite;
+  }
+  @keyframes swimTail {
+    0%, 100% { transform: rotate(-4deg); }
+    50%      { transform: rotate(9deg); }
+  }
+
   /* 通用交互类，两种模式共用 */
   .shake { animation: shake .38s ease-in-out infinite; }
 
