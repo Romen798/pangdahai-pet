@@ -63,7 +63,10 @@ function createSession(deps) {
   const store = deps.storage || { get: () => null, set: () => false };
   const cfg = deps.config || (() => ({ focusMin: 25, breakMin: 5 }));
   const panel = deps.panel || { bars: () => false };
-  const line = makePicker();
+  // 优先用宿主借给插件的台词池：默认句子 + 用户在面板里加的
+  const line = (deps.lines && typeof deps.lines.pick === 'function')
+    ? (kind, args) => deps.lines.pick(kind, LINES[kind], args)
+    : makePicker();
 
   const s = {
     phase: null,          // null | 'focus' | 'break'
@@ -245,6 +248,10 @@ function createSession(deps) {
 
 exports._createSession = createSession;
 exports.LINES = LINES;
+exports.LINE_SCENES = {
+  start: '开始专注', complete: '完成一个', breakEnd: '休息结束',
+  skipFocus: '跳过专注', stopFocus: '停止专注', stopBreak: '休息提前结束'
+};
 
 exports.activate = function (ctx) {
   const num = (key, fallback) => {
@@ -256,6 +263,7 @@ exports.activate = function (ctx) {
     panel: ctx.panel,
     say: (text, ms) => ctx.say(text, ms),
     storage: ctx.storage,
+    lines: ctx.lines,
     config: () => ({ focusMin: num('focusMin', 25), breakMin: num('breakMin', 5) })
   });
 

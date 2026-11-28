@@ -56,7 +56,10 @@ function createReminder(deps) {
   const say = deps.say || (() => {});
   const activity = deps.activity || { set: () => false, clear: () => {} };
   const panel = deps.panel || { bars: () => false };
-  const line = makePicker();
+  // 宿主给的台词池：默认句子 + 面板里加的
+  const line = (deps.lines && typeof deps.lines.pick === 'function')
+    ? (kind, args) => deps.lines.pick(kind, LINES[kind], args)
+    : makePicker();
 
   const s = {
     date: '',
@@ -206,6 +209,9 @@ function createReminder(deps) {
 
 exports._createReminder = createReminder;
 exports.LINES = LINES;
+exports.LINE_SCENES = {
+  due: '该喝水了', drink: '记一杯', goal: '到目标', snooze: '延后', hello: '启动问候'
+};
 
 exports.activate = function (ctx) {
   const num = (key, fallback) => {
@@ -217,6 +223,7 @@ exports.activate = function (ctx) {
     panel: ctx.panel,
     activity: ctx.activity,
     say: (text, ms) => ctx.say(text, ms),
+    lines: ctx.lines,
     config: () => ({
       intervalMin: num('intervalMin', 60),
       cupMl: num('cupMl', 250),
@@ -234,7 +241,10 @@ exports.activate = function (ctx) {
     else if (key === 'goalMl') ctx.say('今天目标 ' + value + ' ml，慢慢来。', 4500);
   });
 
-  if (r.firstRun) ctx.say(helloLine('hello', { min: num('intervalMin', 60) }), 5000);
+  const hello = (ctx.lines && typeof ctx.lines.pick === 'function')
+    ? ctx.lines.pick('hello', LINES.hello, { min: num('intervalMin', 60) })
+    : helloLine('hello', { min: num('intervalMin', 60) });
+  if (r.firstRun) ctx.say(hello, 5000);
   r.start();
 
   return {
