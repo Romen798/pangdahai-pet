@@ -14,6 +14,7 @@
   const actEl = document.getElementById('activity');
   const actIcon = document.getElementById('actIcon');
   const actLabel = document.getElementById('actLabel');
+  const actBarFill = document.getElementById('actBarFill');
 
   // 当前生效的那一个（皮肤版或回退版），hop / shake 作用在它身上
   let active = skinPet;
@@ -264,7 +265,9 @@
     if (!actEl) return;
     if (!a || !a.label || a.kind === 'idle') {
       actEl.classList.remove('show');
+      actEl.classList.remove('has-progress');
       actEl.removeAttribute('data-kind');
+      if (actBarFill) actBarFill.style.width = '0%';
       lastActKey = '';
       return;
     }
@@ -277,6 +280,11 @@
       actEl.dataset.kind = a.kind;
       actEl.classList.add('show');
       lastActKey = key;
+    }
+    const hasProgress = a.progress != null && Number.isFinite(Number(a.progress));
+    actEl.classList.toggle('has-progress', hasProgress);
+    if (actBarFill) {
+      actBarFill.style.width = hasProgress ? Math.max(0, Math.min(100, Number(a.progress))) + '%' : '0%';
     }
     const src = SOURCE_TEXT[a.source] || a.source || '';
     const extra = [];

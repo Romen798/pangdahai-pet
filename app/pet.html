@@ -325,6 +325,32 @@
     max-width: 96px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* 进度条：WorkBuddy 给了 progress 才出现，贴在徽标底部，不额外占高度 */
+  .actBar {
+    position: absolute; left: 7px; right: 7px; bottom: 0;
+    height: 2px;
+    background: rgba(255,255,255,.1);
+    border-radius: 0 0 11px 11px;
+    opacity: 0;
+    transition: opacity .2s ease;
+    overflow: hidden;
+  }
+  .activity.has-progress .actBar { opacity: 1; }
+  .actBar i {
+    display: block; height: 100%; width: 0;
+    background: var(--act-color, #aeb8c4);
+    border-radius: inherit;
+    transition: width .3s ease;
+  }
+  .activity[data-kind="code"] { --act-color: #7fd1ff; }
+  .activity[data-kind="build"] { --act-color: #ffc36b; }
+  .activity[data-kind="test"] { --act-color: #9be3a0; }
+  .activity[data-kind="search"] { --act-color: #b9a7ff; }
+  .activity[data-kind="wait"] { --act-color: #ffd76a; }
+  .activity[data-kind="chat"] { --act-color: #8fd6c9; }
+  .activity[data-kind="focus"] { --act-color: #ff9f7a; }
+  .activity[data-kind="done"] { --act-color: #9be3a0; }
+  .activity[data-kind="custom"] { --act-color: #aeb8c4; }
   .activity[data-kind="code"] .actIcon { color: #7fd1ff; }
   .activity[data-kind="build"] .actIcon { color: #ffc36b; animation: actSpin 2.6s linear infinite; }
   .activity[data-kind="test"] .actIcon { color: #9be3a0; }
@@ -368,6 +394,7 @@
   <div class="activity" id="activity" aria-live="polite">
     <span class="actIcon" id="actIcon"></span>
     <span class="actLabel" id="actLabel"></span>
+    <span class="actBar" id="actBar"><i id="actBarFill"></i></span>
   </div>
 
   <div id="askWrap">
