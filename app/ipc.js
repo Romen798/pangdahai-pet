@@ -15,7 +15,9 @@ const { buildContext } = require('./petContext');
 const { classify } = require('./petIntent');
 const { probe } = require('./petProbe');
 const { startDrag, clampToWorkArea } = require('./drag');
-const { PET_SCENES, TALK_SCENES, catalog, addLine, removeLine, addLines, exportPayload, importPayload } = require('./lines');
+const { PET_SCENES, TALK_SCENES, catalog, clean, addLine, removeLine, addLines, exportPayload, importPayload } = require('./lines');
+const { LINES: PET_LINES } = require('./petState');
+const { POOLS: TALK_LINES } = require('./petTalker');
 
 const SKIN_DIR = path.join(__dirname, 'assets', 'skin');
 
@@ -274,13 +276,13 @@ function registerIpc(ctx) {
   function lineGroups() {
     const custom = ctx.data.customLines || {};
     const groups = [
-      { scope: 'pet', title: '本体反应', scenes: catalog(PET_SCENES, custom.pet) },
-      { scope: 'talk', title: '主动开口', scenes: catalog(TALK_SCENES, custom.talk) }
+      { scope: 'pet', title: '本体反应', scenes: catalog(PET_SCENES, custom.pet, PET_LINES) },
+      { scope: 'talk', title: '主动开口', scenes: catalog(TALK_SCENES, custom.talk, TALK_LINES) }
     ];
     const host = ctx.pluginHost;
     if (host && typeof host.lineScenes === 'function') {
       for (const g of host.lineScenes()) {
-        groups.push({ scope: g.id, title: g.title, scenes: catalog(g.scenes, custom[g.id]) });
+        groups.push({ scope: g.id, title: g.title, scenes: catalog(g.scenes, custom[g.id], g.defaults) });
       }
     }
     return groups;
@@ -297,6 +299,16 @@ function registerIpc(ctx) {
     ctx.data.customLines[key] = map;
     if (key === 'pet' && ctx.engine) ctx.engine.customLines = map;
     if (key === 'talk' && ctx.talker) ctx.talker.customLines = map;
+  }
+
+  // 面板「试说」：把示例值填进去，别让她把 {n} 原样念出来
+  function previewLine(text) {
+    return String(text)
+      .replace(/\{n\}/g, '1')
+      .replace(/\{min\}/g, '25')
+      .replace(/\{today\}/g, '今天 0 杯 · 0 / 2000 ml。')
+      .replace(/\{ml\}/g, '2000')
+      .slice(0, 60);
   }
 
   ipcMain.handle('lines:catalog', () => lineGroups());
@@ -349,6 +361,18 @@ function registerIpc(ctx) {
     syncLines('talk', r.map.talk || {});
     saveData();
     return { ok: true, count: r.count, scopes: r.scopes, groups: lineGroups() };
+  });
+
+  // 面板点默认句试说：只允许这个场景里真实存在的句子，别变成任意嘴替
+  ipcMain.handle('lines:say', (e, scope, scene, text) => {
+    const s = findScene(lineGroups(), String(scope), String(scene));
+    if (!s) return { ok: false, error: '没有这个场景' };
+    const t = clean(text);
+    const pool = (s.defaults || []).concat(s.custom || []);
+    if (!t || pool.indexOf(t) < 0) return { ok: false, error: '这句不在这个场景里' };
+    const spoken = previewLine(t);
+    ctx.petSay({ text: spoken, ms: 4600, force: true });
+    return { ok: true, text: spoken };
   });
 
   /* ---------------- 窗口拖动与开关 ---------------- */

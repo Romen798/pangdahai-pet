@@ -58,7 +58,7 @@ const EXPECT = {
     'skin:metrics', 'state:get', 'pet:feed', 'pet:state:get', 'pet:event', 'pet:ask',
     'name:set', 'game:open', 'game:info', 'game:result', 'appearance:get', 'bridge:check',
     'plugin:list', 'plugin:command', 'plugin:setting',
-    'lines:catalog', 'lines:add', 'lines:add-many', 'lines:remove', 'lines:export', 'lines:import'
+    'lines:catalog', 'lines:add', 'lines:add-many', 'lines:remove', 'lines:export', 'lines:import', 'lines:say'
   ],
   on: [
     'state:set', 'setting:set', 'appearance:set', 'bridge:config',
@@ -68,9 +68,9 @@ const EXPECT = {
   ]
 };
 
-check('main.js 能加载，且注册了 36 个频道', () => {
+check('main.js 能加载，且注册了 37 个频道', () => {
   require('../app/main.js');
-  assert.strictEqual(Object.keys(handled).length, 21, 'handle 数量不对');
+  assert.strictEqual(Object.keys(handled).length, 22, 'handle 数量不对');
   assert.strictEqual(Object.keys(listed).length, 15, 'on 数量不对');
 });
 
@@ -104,6 +104,14 @@ check('state:get 返回 alarms/settings/pet 三段', () => {
   assert.ok(Array.isArray(r.alarms));
   assert.ok(r.settings && typeof r.settings.mute === 'boolean');
   assert.ok(r.pet && typeof r.pet.pokes === 'number');
+});
+
+check('lines:say 只放行这个场景里真实存在的句子', () => {
+  const ok = handled['lines:say'](e, 'pet', 'happy', '嗯，舒服。');
+  assert.strictEqual(ok.ok, true);
+  assert.ok(ok.text.length > 0);
+  const bad = handled['lines:say'](e, 'pet', 'happy', '这句是我瞎编的');
+  assert.strictEqual(bad.ok, false);
 });
 
 check('game:result 记最高分并封顶 999', () => {

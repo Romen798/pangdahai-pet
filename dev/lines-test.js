@@ -69,12 +69,20 @@ check('存档清洗：坏数据只留合法项', () => {
   const m = L.normalizeMap({ happy: [' 好 ', 3, '', '好'], bad: 'x' });
   assert.deepStrictEqual(m, { happy: ['好'] });
 });
-check('面板目录：带 key/label/hint/custom', () => {
-  const c = L.catalog(L.PET_SCENES, { happy: ['舒服'] });
+check('面板目录：带 key/label/hint/custom，默认句一起给', () => {
+  const c = L.catalog(L.PET_SCENES, { happy: ['舒服'] }, { happy: ['嗯，舒服。', '再来一下。'] });
   const happy = c.find((x) => x.key === 'happy');
   assert.strictEqual(happy.label, '摸头');
   assert.deepStrictEqual(happy.custom, ['舒服']);
+  assert.deepStrictEqual(happy.defaults, ['嗯，舒服。', '再来一下。']);
   assert.strictEqual(c.length, 9);
+});
+check('面板目录：插件场景自带 defaults 也能用，没登记就是空数组', () => {
+  const c = L.catalog([{ key: 'start', label: '开始专注', defaults: ['开始专注。', '计时了。'] }], {});
+  assert.deepStrictEqual(c[0].defaults, ['开始专注。', '计时了。']);
+  assert.deepStrictEqual(c[0].custom, []);
+  const d = L.catalog([{ key: 'x', label: 'X' }], {});
+  assert.deepStrictEqual(d[0].defaults, []);
 });
 
 check('批量加：多行一次进，重复与超上限单独挑出来', () => {

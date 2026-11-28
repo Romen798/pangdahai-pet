@@ -228,16 +228,25 @@ class PluginHost {
     return picked.text.replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
   }
 
-  /** 面板用：每个插件声明了哪些台词场景（插件导出 LINE_SCENES） */
+  /** 面板用：每个插件声明了哪些台词场景（插件导出 LINE_SCENES），顺带给出默认句 */
   lineScenes() {
     const out = [];
     for (const [id, rec] of this.plugins) {
       if (!rec || rec.status !== 'active') continue;
       const raw = (rec.mod && rec.mod.LINE_SCENES) || (rec.api && rec.api.LINE_SCENES);
       if (!raw || typeof raw !== 'object') continue;
-      const scenes = Object.keys(raw).map((key) => ({ key, label: text(raw[key], 12) || key }));
+      const mod = rec.mod || {};
+      const lines = mod.LINES && typeof mod.LINES === 'object' ? mod.LINES : {};
+      const defaults = {};
+      const scenes = Object.keys(raw).map((key) => {
+        const defs = Array.isArray(lines[key])
+          ? lines[key].map((x) => text(x, 60)).filter(Boolean).slice(0, 20)
+          : [];
+        defaults[key] = defs;
+        return { key, label: text(raw[key], 12) || key, defaults: defs };
+      });
       if (!scenes.length) continue;
-      out.push({ id, title: (rec.manifest && rec.manifest.name) || id, scenes });
+      out.push({ id, title: (rec.manifest && rec.manifest.name) || id, scenes, defaults });
     }
     return out;
   }
