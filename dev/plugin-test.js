@@ -168,15 +168,18 @@ const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-host-'));
 let clock = 1000000;
 const pushed = [];
 const said = [];
-function newHost() {
+function newHost(store) {
   const engine = new PetEngine({ now: () => clock });
+  const box = store || {};
   const host = new PluginHost({
     pushPetState: (r, o) => pushed.push({ r, o }),
     petSay: (l) => said.push(l),
-    now: () => clock
+    now: () => clock,
+    storeGet: (id) => box[id] || {},
+    storeSet: (id, obj) => { box[id] = obj; }
   });
   host.bind(engine);
-  return { host, engine };
+  return { host, engine, box };
 }
 function write(dirName, manifest, code) {
   const dir = path.join(tmp2, dirName);
@@ -213,11 +216,11 @@ check('没申请 activity 的插件：ctx.activity 不存在', () => {
 });
 
 check('申请了宿主还没实现的能力：拒绝加载，并说明是哪项', () => {
-  const dir = write('want-storage', good({ id: 'want-storage', permissions: ['storage'] }), 'exports.activate = () => {};');
+  const dir = write('want-window', good({ id: 'want-window', permissions: ['window'] }), 'exports.activate = () => {};');
   const { host } = newHost();
   const r = host.load(dir);
   assert.strictEqual(r.ok, false);
-  assert.ok(r.errors[0].includes('storage'), r.errors[0]);
+  assert.ok(r.errors[0].includes('window'), r.errors[0]);
   assert.strictEqual(host.list().length, 0);
 });
 
@@ -340,14 +343,61 @@ check('commands：坏 id / 超 6 个 / 不存在的能力都会失败', () => {
   assert.strictEqual(host.invoke('没有这个插件', 'x').ok, false);
 });
 
-check('番茄钟插件：清单合法、装上后能拿到三个按钮', () => {
+check('storage：写完能读回来，重启后还在（同一个抽屉）', () => {
+  const dir = write('kv', good({ id: 'kv', permissions: ['storage'] }),
+    'exports.activate = (ctx) => {' +
+    '  global.__ctx = ctx;' +
+    '  ctx.storage.set("count", { n: 3 });' +
+    '};');
+  const box = {};
+  const h1 = newHost(box);
+  assert.strictEqual(h1.host.load(dir).ok, true);
+  assert.deepStrictEqual(box.kv, { count: { n: 3 } });
+
+  const h2 = newHost(box);
+  h2.host.load(dir);
+  assert.deepStrictEqual(global.__ctx.storage.get('count'), { n: 3 }, '新宿主读得到上一次的');
+  assert.strictEqual(global.__ctx.storage.get('missing', '默认'), '默认');
+});
+
+check('storage：坏 key、超大值、超 2KB 总量都写不进去', () => {
+  const dir = write('kvbad', good({ id: 'kvbad', permissions: ['storage'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.storage.set("Bad Key", 1);' +
+    '  ctx.storage.set("big", "x".repeat(900));' +
+    '  for (let i = 0; i < 10; i++) ctx.storage.set("k" + i, "y".repeat(300));' +
+    '};');
+  const box = {};
+  const { host } = newHost(box);
+  host.load(dir);
+  const saved = box.kvbad || {};
+  assert.ok(!('big' in saved), '超长值不写');
+  assert.ok(!Object.keys(saved).some((k) => k === 'Bad Key'), '坏 key 不写');
+  assert.ok(Object.keys(saved).length <= 6, '总量卡在 2KB，只进了 ' + Object.keys(saved).length + ' 个');
+  assert.ok(JSON.stringify(saved).length <= 2048, '抽屉不超 2KB');
+});
+
+check('storage：没申请就没有这个抽屉', () => {
+  const dir = write('kvno', good({ id: 'kvno', permissions: ['say'] }), 'exports.activate = (ctx) => { global.__ctx = ctx; };');
+  const { host } = newHost();
+  host.load(dir);
+  assert.strictEqual(global.__ctx.storage, undefined);
+});
+
+check('番茄钟插件：清单合法，挂五个按钮，能存计时', () => {
   const dir = path.join(ROOT, 'plugins', 'focus-timer');
   const r = mod.readManifest(dir, { hostVersion: '1.0.0' });
   assert.strictEqual(r.ok, true, r.errors.join(';'));
-  const { host } = newHost();
+  assert.deepStrictEqual(r.manifest.permissions, ['activity', 'say', 'commands', 'storage']);
+  const box = {};
+  const { host } = newHost(box);
   const l = host.load(dir);
   assert.strictEqual(l.ok, true, l.errors && l.errors.join(';'));
-  assert.deepStrictEqual(host.list()[0].commands.map((c) => c.id), ['start', 'stop', 'skip']);
+  assert.deepStrictEqual(host.list()[0].commands.map((c) => c.id), ['start25', 'start15', 'start45', 'stop', 'skip']);
+  assert.deepStrictEqual(host.invoke('focus-timer', 'start15'), { ok: true, result: '开始专注 15 分钟' });
+  assert.ok(box['focus-timer'] && box['focus-timer'].session, '计时立刻落盘');
+  assert.strictEqual(box['focus-timer'].session.v, 1);
+  host.unload('focus-timer');   // 插件开的是真 interval，用完必须关掉
 });
 
 fs.rmSync(tmp2, { recursive: true, force: true });

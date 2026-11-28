@@ -70,8 +70,25 @@ ctx.commands.register('stop', '停止', () => session.stop());
 - 点击后宿主调 `fn()`，返回值会原样回给面板；抛错只会让这个按钮报错，不影响桌宠
 - 现在没有参数、没有返回值协议，够用就好
 
+## 自己的小抽屉（`storage`）
+
+申请 `storage` 后拿到 `ctx.storage`，宿主把键值写进 `data.json` 的 `plugins.<id>`，重启还在：
+
+```js
+const left = ctx.storage.get('left', 0);
+ctx.storage.set('left', left + 1);
+ctx.storage.remove('left');
+```
+
+- key 只能是小写字母/数字/`._-`，≤32 字；单个值 ≤800 字符、整个抽屉 ≤2 KB
+- 写失败（超限/坏 key）返回 `false`，不会抛错
+- 值必须是能 JSON 序列化的；读出来是副本，改它不会污染抽屉
+
 ## 自带的番茄钟
 
-`plugins/focus-timer` 是第一个真插件：25 分钟专注 + 5 分钟休息，徽标显示 `专注 24:35` 和进度条，
-面板上有「开始专注 / 停止 / 跳过」三个按钮。装法同上，把目录拷到 `%APPDATA%\desktop-pet\plugins\`。
+`plugins/focus-timer` 是第一个真插件：25 / 15 / 45 分钟三档专注 + 5 分钟休息，
+徽标显示 `专注 24:35` 和进度条，休息时带今日番茄数 `休息 04:12 · 🍅2`；
+面板上有五个按钮；计时每分钟落盘一次，重启后接着倒计时。
+装法同上，把目录拷到 `%APPDATA%\desktop-pet\plugins\`。
+
 
