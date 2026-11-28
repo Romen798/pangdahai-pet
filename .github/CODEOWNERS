@@ -1,0 +1,40 @@
+# 文件归属。合并 PR 时按这里自动请求对应负责人评审。
+# 新协作者加入后，把他的 GitHub 用户名加到对应行，例如：
+#   /app/game*  @Romen798 @newdev
+
+*                                   @Romen798
+
+# 主进程、窗口、托盘、IPC
+/app/main.js                        @Romen798
+/app/preload.js                     @Romen798
+
+# 桌宠行为与对话
+/app/pet.js                         @Romen798
+/app/petState.js                    @Romen798
+/app/petBridge.js                   @Romen798
+/app/petProbe.js                    @Romen798
+/app/petChat.js                     @Romen798
+/app/petContext.js                  @Romen798
+/app/petTalker.js                   @Romen798
+/app/petIntent.js                   @Romen798
+/app/petTask.js                     @Romen798
+/app/petName.js                     @Romen798
+
+# 面板
+/app/panel.html                     @Romen798
+/app/panel.js                       @Romen798
+
+# 小游戏
+/app/game.html                      @Romen798
+/app/game.js                        @Romen798
+/app/fishGame.js                    @Romen798
+
+# 皮肤与素材
+/app/skin.js                        @Romen798
+/app/skins.js                       @Romen798
+/app/assets/skin/                   @Romen798
+
+# 协作层与文档
+/docs/                              @Romen798
+/plugin/                            @Romen798
+/bus/                               @Romen798

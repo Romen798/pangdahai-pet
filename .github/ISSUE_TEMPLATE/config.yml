@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 协作与分支规范
+    url: https://github.com/Romen798/pangdahai-pet/blob/main/docs/协作与分支规范.md
+    about: 开分支、提 PR 之前先看这个
