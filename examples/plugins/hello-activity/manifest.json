@@ -1,0 +1,10 @@
+{
+  "id": "hello-activity",
+  "name": "你好徽标",
+  "version": "1.0.0",
+  "host": "1.x",
+  "description": "示例插件：装上 10 秒后把头顶徽标换成一句问候",
+  "author": "Romen798",
+  "permissions": ["activity", "say"],
+  "entry": "index.js"
+}

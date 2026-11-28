@@ -40,6 +40,15 @@ ipcMain.handle('pet:state:get', () => ({
   history: Array.isArray(historyArg) ? historyArg : []
 }));
 ipcMain.handle('pet:event', () => ({ changed: false, state: stateArg || 'idle', mood: 60, line: '' }));
+// 可选：PET_PLUGIN_DIR 指向插件目录，面板的「插件」卡就按真实宿主的结果画
+ipcMain.handle('plugin:list', () => {
+  const dir = process.env.PET_PLUGIN_DIR;
+  if (!dir) return [];
+  const { PluginHost } = require('../app/plugins/host');
+  const host = new PluginHost({});
+  host.loadAll(dir);
+  return host.list();
+});
 ipcMain.handle('pet:ask', () => {
   if (taskMode) {
     return { ok: true, task: true, id: 't-1', ack: '接了：「盯一下构建」。跑完我叫你。' };
