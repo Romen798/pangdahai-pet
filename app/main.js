@@ -388,7 +388,13 @@ function fire(alarm, isSnooze, ts) {
   saveData();
 
   createRing(alarm, isSnooze);
-  if (engine) pushPetState(engine.push('alarm'));
+  const activity = {
+    kind: 'done',
+    label: '闹钟：' + shortText(alarm.label || '时间到了', 18),
+    source: 'local',
+    ttlMs: 10000
+  };
+  if (engine) pushPetState(engine.push('alarm', { activity }));
   if (petWin) petWin.webContents.send('pet:alarm');
   if (panelWin) panelWin.webContents.send('state:changed');
   if (tray) tray.setToolTip('闹钟中 · ' + (alarm.label || '提醒'));
@@ -490,10 +496,12 @@ function shortText(s, n) {
 function onTaskUpdate(u) {
   if (u.state === 'done') {
     petSay({ text: '「' + shortText(u.text) + '」跑完了' + (u.message ? '：' + u.message : '。'), ms: 6500, force: true });
-    if (engine) pushPetState(engine.push('remote', { state: 'done', message: '' }), { quiet: true });
+    const activity = { kind: 'done', label: '「' + shortText(u.text) + '」完成', source: 'task', ttlMs: 8000 };
+    if (engine) pushPetState(engine.push('remote', { state: 'done', message: '', activity }), { quiet: true });
   } else {
     petSay({ text: '「' + shortText(u.text) + '」没跑成：' + (u.message || '不知道为啥'), ms: 6500, force: true });
-    if (engine) pushPetState(engine.push('remote', { state: 'error', message: '' }), { quiet: true });
+    const activity = { kind: 'custom', label: '「' + shortText(u.text) + '」失败', source: 'task', ttlMs: 8000 };
+    if (engine) pushPetState(engine.push('remote', { state: 'error', message: '', activity }), { quiet: true });
   }
   refreshTrayMenu();
 }

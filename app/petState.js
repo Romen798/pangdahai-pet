@@ -123,6 +123,7 @@ class PetEngine {
       mood: Math.round(this.mood),
       line: this.line,
       ts: this.now(),
+      stateSince: this.since,
       activity: this.activity ? {
         kind: this.activity.kind,
         label: this.activity.label,
@@ -233,7 +234,14 @@ class PetEngine {
 
     if (type === 'alarm') {
       this.lastPoke = t;
-      return this._set('attention', '时间到了。', true);
+      // 闹钟也挂一条活动：徽标显示「闹钟：xx」，而不是只闪一下 attention
+      let activityChanged = false;
+      if (Object.prototype.hasOwnProperty.call(payload, 'activity')) {
+        activityChanged = this.setActivity(payload.activity, 'local').changed;
+      }
+      const r = this._set('attention', '时间到了。', true);
+      r.activityChanged = activityChanged;
+      return r;
     }
 
     if (type === 'remote') {

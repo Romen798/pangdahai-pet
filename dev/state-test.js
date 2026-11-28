@@ -219,6 +219,33 @@ check('内容相同但 ttl 被改大 -> 不推变化，只续期', () => {
   assert.strictEqual(t.activityChanged, false);
 });
 
+check('snapshot 带 stateSince，状态不变时保持、切换后更新', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'working' });
+  const since = e.snapshot().stateSince;
+  assert.strictEqual(since, t);
+  advance(2000);
+  assert.strictEqual(e.snapshot().stateSince, since, '状态没变，起点不能漂');
+  advance(2000);
+  e.push('remote', { state: 'happy' });
+  assert.strictEqual(e.snapshot().stateSince, t, '状态切换后起点应更新');
+});
+
+check('闹钟可以带活动，且只换徽标也给 activityChanged', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('poke', { zone: 'body' }); // 先进入 attention，让闹钟本身不产生 state 变化
+  advance(1000);
+  const r = e.push('alarm', { activity: { kind: 'done', label: '闹钟：喝水', ttlMs: 10000 } });
+  assert.strictEqual(r.state, 'attention');
+  assert.strictEqual(r.changed, false);
+  assert.strictEqual(r.activityChanged, true);
+  assert.strictEqual(r.activity.kind, 'done');
+  assert.strictEqual(r.activity.label, '闹钟：喝水');
+  assert.strictEqual(r.activity.source, 'local');
+});
+
 console.log('');
 console.log('---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 process.exit(fails.length ? 1 : 0);

@@ -434,7 +434,8 @@ function renderLook(a) {
       line.textContent = '没在干什么';
       line.classList.add('empty-state');
       meta.textContent = '';
-      age.textContent = '';
+      // 没有活动时，至少让人知道这个情绪已经持续了多久
+      age.textContent = snap.stateSince ? ageText(Date.now() - snap.stateSince) : '';
     }
   }
 
