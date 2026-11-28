@@ -489,6 +489,14 @@
     wantPass(!onPet(e.clientX, e.clientY));
   });
 
+  // 切窗口/被抢焦点时兜一下：不然 mouseup 收不到，dragState 清不掉
+  window.addEventListener('blur', () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('dragging');
+    call('dragEnd');
+  });
+
   // 松手后光标可能已经不在她身上，重新判一次
   document.addEventListener('mouseup', (e) => {
     if (e.button !== 0) return;
@@ -504,6 +512,8 @@
     downY = e.clientY;
     moved = false;
     dragging = true;
+    // 拖动期间关掉装饰动画，手感更跟手
+    document.body.classList.add('dragging');
     call('dragStart');
   });
 
@@ -518,6 +528,7 @@
     if (e.target && e.target.closest && e.target.closest('#askWrap')) return;
     const wasDragging = dragging;
     dragging = false;
+    document.body.classList.remove('dragging');
     if (!wasDragging) return;   // 在面板/输入条上松手，不算点鱼
     call('dragEnd');
     if (!moved) {

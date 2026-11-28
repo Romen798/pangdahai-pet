@@ -10,6 +10,7 @@ const { probe } = require('./petProbe');
 const { listSkins, OUTFITS, normalizeSkin, normalizeOutfit } = require('./skins');
 const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
+const { startDrag, nextPosition, clampToWorkArea } = require('./drag');
 const { HookServer } = require('./hookServer');
 const { PluginHost } = require('./plugins/host');
 
@@ -25,6 +26,11 @@ let ringWin = null;
 let tray = null;
 let loop = null;
 let dragState = null;
+// 拖动单独走 60fps 的计时器：主循环是 100ms 一次，拿它拖窗口就是 10fps，手感必然一顿一顿
+let dragTimer = null;
+let dragLast = null;
+// 设了 PET_DRAG_TRACE 就把每次挪动的采样写进文件，用来量真实帧率；平时不产生任何 IO
+let dragTrace = process.env.PET_DRAG_TRACE ? [] : null;
 let ringGuard = null;
 let currentRing = null;
 let engine = null;
@@ -694,6 +700,37 @@ function refreshTrayMenu() {
 
 /* ---------------- 主循环 ---------------- */
 
+function dragTick() {
+  if (!dragState || !petWin) return;
+  // 兜底：mouseup 万一丢了（切窗口、全屏应用抢焦点），别让 8ms 的计时器一直空转
+  if (Date.now() - (dragState.at || 0) > 120000) { stopDragLoop(); return; }
+  let c = null;
+  try { c = screen.getCursorScreenPoint(); } catch (e) { return; }
+  const t0 = process.hrtime.bigint();
+  const pos = nextPosition(dragState, c, dragLast);
+  if (dragTrace) dragTrace.push(Date.now());
+  if (!pos) return;   // 光标没动，就别白调一次 SetWindowPos
+  dragLast = pos;
+  petWin.setPosition(pos.x, pos.y);
+  if (dragTrace) dragTrace[dragTrace.length - 1] += ',' + Number(process.hrtime.bigint() - t0) / 1e6;
+}
+
+function startDragLoop() {
+  stopDragLoop();
+  dragLast = null;
+  dragTick();
+  dragTimer = setInterval(dragTick, 8);
+}
+
+function stopDragLoop() {
+  if (dragTimer) { clearInterval(dragTimer); dragTimer = null; }
+  dragLast = null;
+  if (dragTrace && dragTrace.length) {
+    try { fs.writeFileSync(process.env.PET_DRAG_TRACE, dragTrace.join('\n')); } catch (e) { /* 只是量帧率用 */ }
+    dragTrace = [];
+  }
+}
+
 function startLoop() {
   let n = 0;
   loop = setInterval(() => {
@@ -701,13 +738,13 @@ function startLoop() {
     let c = null;
     try { c = screen.getCursorScreenPoint(); } catch (e) { c = null; }
 
-    if (dragState && petWin && c) {
+    if (dragState && !dragTimer && petWin && c) {
       const dx = c.x - dragState.cx;
       const dy = c.y - dragState.cy;
       petWin.setPosition(dragState.wx + dx, dragState.wy + dy);
     }
 
-    if (petWin && c && n % 2 === 0) {
+    if (petWin && c && n % 2 === 0 && !dragState) {
       const b = petWin.getBounds();
       petWin.webContents.send('cursor', {
         x: c.x - (b.x + b.width / 2),
@@ -893,5 +930,7 @@ registerIpc({
   get pluginHost() { return pluginHost; },
   get dragState() { return dragState; },
   set dragState(v) { dragState = v; },
+  startDragLoop,
+  stopDragLoop,
   set gameLine(v) { gameLine = v; }
 });
