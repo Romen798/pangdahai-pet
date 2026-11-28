@@ -252,6 +252,13 @@ function registerIpc(ctx) {
     return host ? host.list() : [];
   });
 
+  // 面板点插件按钮：id 是 plugin id，cmdId 是插件自己注册的按钮 id
+  ipcMain.handle('plugin:command', (e, id, cmdId) => {
+    const host = ctx.pluginHost;
+    if (!host) return { ok: false, error: '插件宿主没起来' };
+    return host.invoke(String(id || ''), String(cmdId || ''));
+  });
+
   /* ---------------- 窗口拖动与开关 ---------------- */
 
   ipcMain.on('drag:start', () => {

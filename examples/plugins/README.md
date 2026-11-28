@@ -56,3 +56,22 @@ exports.activate = function (ctx) {
 
 - ≤60 字；时长 1.2–8 秒
 - 安静模式下会被吞掉（插件没有 `force`）
+
+## 在面板上挂按钮（`commands`）
+
+申请 `commands` 权限后，插件可以注册最多 6 个按钮，面板「插件」卡会逐个画出来：
+
+```js
+ctx.commands.register('start', '开始专注', () => session.start());
+ctx.commands.register('stop', '停止', () => session.stop());
+```
+
+- id 只能用小写字母/数字/短横线；label ≤12 字
+- 点击后宿主调 `fn()`，返回值会原样回给面板；抛错只会让这个按钮报错，不影响桌宠
+- 现在没有参数、没有返回值协议，够用就好
+
+## 自带的番茄钟
+
+`plugins/focus-timer` 是第一个真插件：25 分钟专注 + 5 分钟休息，徽标显示 `专注 24:35` 和进度条，
+面板上有「开始专注 / 停止 / 跳过」三个按钮。装法同上，把目录拷到 `%APPDATA%\desktop-pet\plugins\`。
+

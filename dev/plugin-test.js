@@ -310,6 +310,46 @@ check('同一 id 重复加载：第二份不覆盖第一份', () => {
   assert.strictEqual(host.list().length, 1);
 });
 
+check('commands：插件注册按钮，面板能列出来', () => {
+  const dir = write('cmd', good({ id: 'cmd', permissions: ['commands'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.commands.register("start", "开始", () => "ok");' +
+    '  ctx.commands.register("stop", "停止", () => { throw new Error("不想停"); });' +
+    '};');
+  const { host } = newHost();
+  assert.strictEqual(host.load(dir).ok, true);
+  const p = host.list()[0];
+  assert.deepStrictEqual(p.commands, [{ id: 'start', label: '开始' }, { id: 'stop', label: '停止' }]);
+  assert.deepStrictEqual(host.invoke('cmd', 'start'), { ok: true, result: 'ok' });
+  const bad = host.invoke('cmd', 'stop');
+  assert.strictEqual(bad.ok, false);
+  assert.ok(bad.error.includes('不想停'));
+});
+
+check('commands：坏 id / 超 6 个 / 不存在的能力都会失败', () => {
+  const dir = write('cmdbad', good({ id: 'cmdbad', permissions: ['commands'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.commands.register("Bad ID", "x", () => {});' +
+    '  for (let i = 0; i < 7; i++) ctx.commands.register("c" + i, "按钮" + i, () => {});' +
+    '  ctx.storage = true;' +
+    '};');
+  const { host } = newHost();
+  host.load(dir);
+  assert.strictEqual(host.list()[0].commands.length, 6, '最多 6 个');
+  assert.strictEqual(host.invoke('cmdbad', 'nope').ok, false);
+  assert.strictEqual(host.invoke('没有这个插件', 'x').ok, false);
+});
+
+check('番茄钟插件：清单合法、装上后能拿到三个按钮', () => {
+  const dir = path.join(ROOT, 'plugins', 'focus-timer');
+  const r = mod.readManifest(dir, { hostVersion: '1.0.0' });
+  assert.strictEqual(r.ok, true, r.errors.join(';'));
+  const { host } = newHost();
+  const l = host.load(dir);
+  assert.strictEqual(l.ok, true, l.errors && l.errors.join(';'));
+  assert.deepStrictEqual(host.list()[0].commands.map((c) => c.id), ['start', 'stop', 'skip']);
+});
+
 fs.rmSync(tmp2, { recursive: true, force: true });
 
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
