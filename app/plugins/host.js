@@ -14,6 +14,7 @@
 
 const path = require('path');
 const { readManifest } = require('./manifest');
+const { mergePool } = require('../lines');
 
 const HOST_VERSION = '1.0.0';
 // 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
@@ -53,6 +54,8 @@ class PluginHost {
     this.storeSet = deps.storeSet || (() => {});
     this.settingsGet = deps.settingsGet || (() => ({}));
     this.settingsSet = deps.settingsSet || (() => {});
+    this.linesGet = deps.linesGet || (() => []);
+    this.lastLine = new Map();   // 插件id|场景 -> 上一句，避免连着重复
     this.plugins = new Map();   // id -> { manifest, dir, api, status, error }
     this.rates = new Map();     // id -> 最近一分钟的调用时间戳
     this.engine = null;         // 懒绑定：main.js 里 engine 可能比宿主晚建
@@ -97,7 +100,7 @@ class PluginHost {
       return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
     }
 
-    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null, bars: [], settingsListeners: [] };
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, mod: null, commands: [], store: null, bars: [], settingsListeners: [] };
     rec.settingsDef = m.settings || [];
     rec.settingsVal = this._valuesOf(m.id, rec.settingsDef);
     this.plugins.set(m.id, rec);
@@ -111,6 +114,8 @@ class PluginHost {
       this.log('plugin ' + m.id + ' ' + rec.error);
       return { ok: false, id: m.id, errors: [rec.error] };
     }
+
+    rec.mod = entry;
 
     const activate = entry && (entry.activate || (typeof entry === 'function' ? entry : null));
     if (!activate) {
@@ -213,6 +218,31 @@ class PluginHost {
     return false;
   }
 
+  _pickLine(id, scene, defaults, args) {
+    const custom = this.linesGet(id, scene);
+    const pool = mergePool(defaults, Array.isArray(custom) ? custom : []);
+    if (!pool.length) return '';
+    const key = id + '|' + String(scene);
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && i === this.lastLine.get(key)) i = (i + 1) % pool.length;
+    this.lastLine.set(key, i);
+    return pool[i].replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
+  }
+
+  /** 面板用：每个插件声明了哪些台词场景（插件导出 LINE_SCENES） */
+  lineScenes() {
+    const out = [];
+    for (const [id, rec] of this.plugins) {
+      if (!rec || rec.status !== 'active') continue;
+      const raw = (rec.mod && rec.mod.LINE_SCENES) || (rec.api && rec.api.LINE_SCENES);
+      if (!raw || typeof raw !== 'object') continue;
+      const scenes = Object.keys(raw).map((key) => ({ key, label: text(raw[key], 12) || key }));
+      if (!scenes.length) continue;
+      out.push({ id, title: (rec.manifest && rec.manifest.name) || id, scenes });
+    }
+    return out;
+  }
+
   _ctx(m, rec) {
     const id = m.id;
     const has = (p) => m.permissions.indexOf(p) >= 0;
@@ -221,6 +251,15 @@ class PluginHost {
       manifest: JSON.parse(JSON.stringify(m)),
       hostVersion: HOST_VERSION,
       log: (msg) => this.log('[plugin ' + id + '] ' + text(msg, 200))
+    };
+
+    // 台词：默认池 + 用户在面板里给这个插件加的句子。没有自定义就跟原来一样
+    ctx.lines = {
+      pick: (scene, defaults, args) => this._pickLine(id, scene, defaults, args),
+      custom: (scene) => {
+        const v = this.linesGet(id, scene);
+        return Array.isArray(v) ? v.slice() : [];
+      }
     };
 
     if (has('activity')) {
