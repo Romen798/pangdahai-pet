@@ -10,6 +10,7 @@ const { probe } = require('./petProbe');
 const { listSkins, OUTFITS, normalizeSkin, normalizeOutfit } = require('./skins');
 const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
+const { HookServer } = require('./hookServer');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -32,6 +33,7 @@ const chatLog = [];
 let talker = null;
 let lastPetState = null;
 let tasker = null;
+let hookServer = null;
 
 let data = {
   alarms: [],
@@ -472,6 +474,32 @@ function initBridge() {
   bridge.start();
 }
 
+/* ---------------- 本地 hook 接收器 ---------------- */
+
+// WorkBuddy 每轮会发 SessionStart / PreToolUse / Stop 这些事件，
+// 走这个只监听 127.0.0.1 的小服务比轮询 /feilu/state 快，也不受网络抖动影响。
+// 事件怎么翻译成状态全在 app/agents/registry.js，这里只把结果塞进状态机。
+function initHooks() {
+  const cfg = data.settings.hookServer || {};
+  if (cfg.enabled === false) return;
+  hookServer = new HookServer({
+    port: Number(cfg.port) || 7452,
+    token: String(cfg.token || ''),
+    onEvent: (m) => {
+      if (!engine) return;
+      pushPetState(engine.push('agent', {
+        state: m.state,
+        message: m.message,
+        activity: m.activity,
+        clearActivity: m.clearActivity,
+        source: (m.activity && m.activity.source) || 'workbuddy'
+      }), { quiet: true });
+    },
+    log: (m) => console.warn('[hook] ' + m)
+  });
+  hookServer.start();
+}
+
 function setBridgeEnabled(on) {
   data.settings.bridge = Object.assign({}, data.settings.bridge || {}, { enabled: !!on });
   saveData();
@@ -709,6 +737,7 @@ if (!gotLock) {
     buildTray();
     startLoop();
     initBridge();
+    initHooks();
     initChat();
     initTasker();
   });
@@ -721,6 +750,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     if (bridge) bridge.stop();
     if (tasker) tasker.stop();
+    if (hookServer) hookServer.stop();
     if (engine) data.settings.mood = engine.snapshot().mood;
     saveData();
   });
@@ -823,6 +853,7 @@ registerIpc({
   get talker() { return talker; },
   get chatLog() { return chatLog; },
   get bridge() { return bridge; },
+  get hookServer() { return hookServer; },
   get dragState() { return dragState; },
   set dragState(v) { dragState = v; },
   set gameLine(v) { gameLine = v; }

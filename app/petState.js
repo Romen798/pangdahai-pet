@@ -232,6 +232,21 @@ class PetEngine {
       return this._set('attention', '', false);
     }
 
+    // agent hook：由 agents/registry.js 翻译好的完整状态，可以直接换脸
+    if (type === 'agent') {
+      let activityChanged = false;
+      if (payload.clearActivity) {
+        activityChanged = this.clearActivity();
+      } else if (Object.prototype.hasOwnProperty.call(payload, 'activity')) {
+        activityChanged = this.setActivity(payload.activity, payload.source || 'agent').changed;
+      }
+      const next = PRIORITY[payload.state] ? payload.state : 'idle';
+      this.lastRemote = t;
+      const r = this._set(next, payload.message || '', true);
+      r.activityChanged = activityChanged;
+      return r;
+    }
+
     if (type === 'alarm') {
       this.lastPoke = t;
       // 闹钟也挂一条活动：徽标显示「闹钟：xx」，而不是只闪一下 attention
