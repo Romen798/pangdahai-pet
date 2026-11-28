@@ -59,6 +59,7 @@ function registerIpc(ctx) {
     if (k === 'quiet') return setQuiet(v);
     if (k === 'clickThrough') return setClickThrough(v);
     if (k === 'swim') return ctx.setSwim ? ctx.setSwim(!!v) : null;
+    if (k === 'pond') return ctx.setPond ? ctx.setPond(!!v) : null;
     data.settings[k] = v;
     if (k === 'autoStart') {
       app.setLoginItemSettings({ openAtLogin: !!v, path: process.execPath, args: [app.getAppPath()] });

@@ -701,6 +701,11 @@
   on('onFx', (p) => {
     if (!p) return;
     if (p.kind === 'feed') fishFood();
+    else if (p.kind === 'eat') {
+      micro('squash');
+      bubbles(4);
+      hearts(2);
+    }
     else if (p.kind === 'hearts') hearts(p.count || 6);
     else if (p.kind === 'bubbles') bubbles(p.count || 3);
   });

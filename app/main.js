@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, screen, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { PetEngine, MOOD_DECAY_FLOOR } = require('./petState');
 const { PetBridge } = require('./petBridge');
 const { PetChat } = require('./petChat');
@@ -49,6 +50,16 @@ const SWIM_TICK_MS = 33;      // 30fps 足够，setPosition 实测 0.76ms
 const SWIM_SPEED_MIN = 55;
 const SWIM_SPEED_MAX = 105;
 const SWIM_MARGIN = 12;
+// 桌面鱼塘：每条小鱼一个独立透明小窗，主进程算位置和碰撞，窗口里只画一条鱼
+let pondReady = false;
+let pondFish = [];
+let pondNextId = 1;
+let pondSpawnAt = 0;
+let pondAreaKey = '';
+let pondIconCache = null;
+let pondIconCacheAt = 0;
+const POND_MAX = 8;
+const POND_COLORS = ['#ffd166', '#7bd6a8', '#ff9f7a', '#8fc9ff', '#c9a7ff'];
 let ringGuard = null;
 let currentRing = null;
 let engine = null;
@@ -69,10 +80,10 @@ let data = {
     mute: false, autoStart: false, petX: null, petY: null,
     skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
     // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
-    // swim：桌面巡游，让胖鱼自己沿着路径游
-    quiet: false, clickThrough: true, dockEdge: null, swim: false
+    // swim：桌面巡游，让胖鱼自己沿着路径游；pond：桌面鱼塘的小鱼群
+    quiet: false, clickThrough: true, dockEdge: null, swim: false, pond: false
   },
-  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
+  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0, pondEaten: 0 },
   // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
   plugins: {},
   // 用户在面板上给插件填的设置：{ 插件id: { key: value } }
@@ -94,13 +105,13 @@ function loadData() {
       data.settings = Object.assign({
         mute: false, autoStart: false, petX: null, petY: null,
         skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
-        quiet: false, clickThrough: true, dockEdge: null, swim: false
+        quiet: false, clickThrough: true, dockEdge: null, swim: false, pond: false
       }, d.settings || {});
       // 老存档没有皮肤字段：默认给鲸尾（用户当前选的那套），以后换成别的不受影响
       if (!data.settings.skin) data.settings.skin = 'whale';
       if (!data.settings.outfit) data.settings.outfit = 'none';
       data.settings.petName = normalizeName(data.settings.petName);
-      data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }, d.pet || {});
+      data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0, pondEaten: 0 }, d.pet || {});
       data.plugins = (d.plugins && typeof d.plugins === 'object' && !Array.isArray(d.plugins)) ? d.plugins : {};
       data.pluginSettings = (d.pluginSettings && typeof d.pluginSettings === 'object' && !Array.isArray(d.pluginSettings)) ? d.pluginSettings : {};
       data.customLines = { pet: {}, talk: {} };
@@ -200,6 +211,7 @@ function ensurePetDay() {
     data.pet.date = today;
     data.pet.pokes = 0;
     data.pet.feeds = 0;
+    data.pet.pondEaten = 0;
   }
 }
 
@@ -302,7 +314,7 @@ function createPet() {
     if (engine) {
       try { petWin.webContents.send('pet:state', Object.assign({ changed: true }, engine.snapshot())); } catch (e) { /* 忽略 */ }
     }
-    if (data.settings.swim) setTimeout(() => { if (petWin && !petWin.isDestroyed() && !swimOn) startSwim(false); }, 1200);
+    if (data.settings.swim || data.settings.pond) setTimeout(() => { if (petWin && !petWin.isDestroyed() && !swimOn) startSwim(false); }, 1200);
   });
   petWin.on('closed', () => { petWin = null; });
 }
@@ -684,10 +696,16 @@ function refreshTrayMenu() {
       click: (it) => setSwim(it.checked)
     },
     {
+      label: '桌面小鱼群',
+      type: 'checkbox',
+      checked: !!data.settings.pond,
+      click: (it) => setPond(it.checked)
+    },
+    {
       label: '喂她一条鱼干', click: () => feedPet() },
     { label: gameWin ? '游戏开着（点一下切过去）' : '玩一局 · 大鱼吃小鱼', click: () => openGame() },
     {
-      label: '今天：摸 ' + (data.pet ? data.pet.pokes : 0) + ' 下 · 鱼干 ' + (data.pet ? data.pet.feeds : 0) + ' 条 · 最高 ' + (data.pet ? data.pet.gameBest || 0 : 0) + ' 分',
+      label: '今天：摸 ' + (data.pet ? data.pet.pokes : 0) + ' 下 · 鱼干 ' + (data.pet ? data.pet.feeds : 0) + ' 条 · 小鱼 ' + (data.pet ? data.pet.pondEaten || 0 : 0) + ' 条 · 最高 ' + (data.pet ? data.pet.gameBest || 0 : 0) + ' 分',
       enabled: false
     },
     {
@@ -919,6 +937,7 @@ function startSwim(silent) {
   sendSwim(true, 0);
   if (swimTimer) clearInterval(swimTimer);
   swimTimer = setInterval(swimTick, SWIM_TICK_MS);
+  if (data.settings.pond) ensurePond();
   if (!silent) saveData();
   refreshTrayMenu();
   if (!silent && panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
@@ -957,20 +976,25 @@ function swimTick() {
     const tilt = Math.max(-6, Math.min(6, swimState.vx / 22));
     sendSwim(true, tilt);
   }
+  if (data.settings.pond) pondTick();
 }
 
-function stopSwim(silent) {
+function stopSwim(silent, preserveSettings) {
   if (swimTimer) { clearInterval(swimTimer); swimTimer = null; }
   const wasOn = swimOn;
   swimOn = false;
   swimState = null;
+  if (data.settings.pond) {
+    closePond();
+    if (!preserveSettings) data.settings.pond = false;
+  }
   if (petWin && !petWin.isDestroyed()) {
     const b = petWin.getBounds();
     data.settings.petX = b.x;
     data.settings.petY = b.y;
     sendSwim(false, 0);
   }
-  if (data.settings.swim) data.settings.swim = false;
+  if (data.settings.swim && !preserveSettings) data.settings.swim = false;
   if (!silent) {
     saveData();
     refreshTrayMenu();
@@ -983,6 +1007,234 @@ function stopSwim(silent) {
 function setSwim(on) {
   if (on) startSwim(false);
   else stopSwim(false);
+}
+
+/* ---------------- 桌面鱼塘：每条小鱼一个透明小窗 ---------------- */
+
+function readPondIcons(cb) {
+  const now = Date.now();
+  if (pondIconCache && now - pondIconCacheAt < 15000) return cb(pondIconCache);
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = path.join(__dirname, 'desktop-icons.ps1');
+  execFile(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], {
+    timeout: 3500, windowsHide: true, maxBuffer: 1024 * 64
+  }, (err, stdout) => {
+    if (err || !stdout) return cb([]);
+    try {
+      const rows = JSON.parse(String(stdout).trim());
+      if (Array.isArray(rows)) {
+        pondIconCache = rows.filter((r) => r && Number.isFinite(r.x) && Number.isFinite(r.y));
+        pondIconCacheAt = Date.now();
+        return cb(pondIconCache);
+      }
+    } catch (e) { /* 桌面读不到就用随机出生点 */ }
+    cb([]);
+  });
+}
+
+const POND_WIN_W = 64;
+const POND_WIN_H = 52;
+
+function pondSpawn(anchor) {
+  const area = swimArea();
+  const w = area.width;
+  const h = area.height;
+  let x;
+  let y;
+  if (anchor) {
+    x = anchor.x - area.x + 24;
+    y = anchor.y - area.y + 24;
+  } else {
+    x = 30 + Math.random() * Math.max(1, w - 60);
+    y = 50 + Math.random() * Math.max(1, h - 100);
+  }
+  const r = 10 + Math.random() * 5;
+  // 从图标位孵化时往屏幕内侧游，别一出生就撞出边界
+  const dir = anchor ? (x < w / 2 ? 1 : -1) : (Math.random() < 0.5 ? -1 : 1);
+  const f = {
+    id: pondNextId++,
+    x,
+    y,
+    baseY: y,
+    vx: dir * (35 + Math.random() * 45),
+    phase: Math.random() * Math.PI * 2,
+    wob: 3 + Math.random() * 6,
+    r,
+    color: POND_COLORS[Math.floor(Math.random() * POND_COLORS.length)],
+    dir,
+    win: null
+  };
+  f.win = createPondFishWindow(f);
+  return f;
+}
+
+// 每条小鱼一个独立的小透明窗：全屏透明窗会把桌面图标整层盖掉，
+// 小窗口只盖住鱼身这一小块，图标和壁纸仍然能正常显示。
+function createPondFishWindow(f) {
+  const area = swimArea();
+  const win = new BrowserWindow({
+    x: area.x + Math.round(f.x - POND_WIN_W / 2),
+    y: area.y + Math.round(f.y - POND_WIN_H / 2),
+    width: POND_WIN_W,
+    height: POND_WIN_H,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    // Electron 在 Windows 上只有置顶窗口的“透明 + 点穿”能正常合成，
+    // 小鱼窗保持置顶；胖鱼窗再 moveTop 压到鱼群上面。
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  });
+  win.setMenuBarVisibility(false);
+  win.setIgnoreMouseEvents(true, { forward: false });
+  win.loadFile('fish.html', {
+    query: { c: f.color, dir: String(f.dir), r: String(f.r) }
+  });
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed() || !data.settings.pond) return;
+    win.showInactive();
+    win.setAlwaysOnTop(true);
+    // 小鱼始终在顶层，但让胖鱼保持在它上面，别被鱼群盖住。
+    if (petWin && !petWin.isDestroyed()) petWin.moveTop();
+  });
+  win.on('closed', () => { f.win = null; });
+  return win;
+}
+
+function closePondFish() {
+  for (const f of pondFish) {
+    if (f.win && !f.win.isDestroyed()) f.win.close();
+    f.win = null;
+  }
+  pondFish = [];
+}
+
+function seedPond() {
+  closePondFish();
+  pondNextId = 1;
+  const area = swimArea();
+  readPondIcons((icons) => {
+    if (!pondReady || !data.settings.pond) return;
+    const anchors = (icons || []).filter((p) => p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height);
+    const count = Math.min(POND_MAX, Math.max(5, anchors.length));
+    for (let i = 0; i < count; i++) {
+      const anchor = anchors.length ? anchors[Math.floor(Math.random() * anchors.length)] : null;
+      pondFish.push(pondSpawn(anchor));
+    }
+    pondSpawnAt = Date.now() + 1600;
+  });
+}
+
+function ensurePond() {
+  if (!petWin || petWin.isDestroyed() || pondReady || !data.settings.pond) return;
+  const area = swimArea();
+  pondAreaKey = area.x + ',' + area.y + ',' + area.width + ',' + area.height;
+  pondReady = true;
+  pondSpawnAt = Date.now() + 2200;
+  seedPond();
+}
+
+function closePond() {
+  closePondFish();
+  pondReady = false;
+  pondAreaKey = '';
+}
+
+function pondTick() {
+  if (!data.settings.pond || !pondReady) return;
+  const area = swimArea();
+  const key = area.x + ',' + area.y + ',' + area.width + ',' + area.height;
+  if (key !== pondAreaKey) {
+    pondAreaKey = key;
+    closePondFish();
+    seedPond();
+    return;
+  }
+  const dt = SWIM_TICK_MS / 1000;
+  const mouth = { x: area.width / 2, y: area.height / 2 };
+  if (petWin && !petWin.isDestroyed() && petWin.isVisible()) {
+    const b = petWin.getBounds();
+    mouth.x = b.x - area.x + 130;
+    mouth.y = b.y - area.y + 202;
+  }
+  if (Date.now() >= pondSpawnAt && pondFish.length < POND_MAX) {
+    const icons = pondIconCache && pondIconCache.length
+      ? pondIconCache.filter((p) => p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height)
+      : [];
+    pondFish.push(pondSpawn(icons.length ? icons[Math.floor(Math.random() * icons.length)] : null));
+    pondSpawnAt = Date.now() + 1400 + Math.random() * 1800;
+  }
+  const keep = [];
+  for (const f of pondFish) {
+    f.x += f.vx * dt;
+    f.phase += 1.5 * dt;
+    f.y = f.baseY + Math.sin(f.phase) * f.wob;
+    f.dir = f.vx >= 0 ? 1 : -1;
+    if (f.win && !f.win.isDestroyed()) {
+      let px = Math.round(Number(area.x) + Number(f.x) - POND_WIN_W / 2);
+      let py = Math.round(Number(area.y) + Number(f.y) - POND_WIN_H / 2);
+      if (Object.is(px, -0)) px = 0;
+      if (Object.is(py, -0)) py = 0;
+      if (Number.isFinite(px) && Number.isFinite(py)) {
+        try {
+          f.win.setPosition(px, py);
+        } catch (e) {
+          console.log('[pond] setPosition failed:', e.message, px, py);
+        }
+      } else {
+        console.log('[pond] bad position:', JSON.stringify({ area, x: f.x, y: f.y }));
+      }
+    }
+    if (Math.hypot(f.x - mouth.x, f.y - mouth.y) < 20 + f.r) {
+      data.pet.pondEaten = (data.pet.pondEaten || 0) + 1;
+      sendFx('eat');
+      if (f.win && !f.win.isDestroyed()) f.win.close();
+      f.win = null;
+      if (data.pet.pondEaten % 5 === 0) {
+        saveData();
+        refreshTrayMenu();
+        if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
+      }
+      continue;
+    }
+    if (f.x < -50 || f.x > area.width + 50) {
+      if (f.win && !f.win.isDestroyed()) f.win.close();
+      f.win = null;
+      continue;
+    }
+    keep.push(f);
+  }
+  pondFish = keep;
+}
+
+function setPond(on) {
+  on = !!on;
+  if (on) {
+    data.settings.pond = true;
+    if (!swimOn) startSwim(false);
+    else ensurePond();
+    refreshTrayMenu();
+    if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
+    saveData();
+    return;
+  }
+  data.settings.pond = false;
+  closePond();
+  saveData();
+  refreshTrayMenu();
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('state:changed');
 }
 
 function startLoop() {
@@ -1077,7 +1329,7 @@ if (!gotLock) {
 
   // 心情落盘：只在退出时写一次，避免每次互动都刷盘
   app.on('before-quit', () => {
-    if (swimOn) stopSwim(true);
+    if (swimOn) stopSwim(true, true);
     if (bridge) bridge.stop();
     if (tasker) tasker.stop();
     if (hookServer) hookServer.stop();
@@ -1171,7 +1423,7 @@ registerIpc({
   refreshTrayMenu, petName, applyPetName,
   openGame, openPanel, dismissRing,
   currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText,
-  setQuiet, setClickThrough, broadcastQuiet, setSwim,
+  setQuiet, setClickThrough, broadcastQuiet, setSwim, setPond,
 
   get data() { return data; },
   get petWin() { return petWin; },
