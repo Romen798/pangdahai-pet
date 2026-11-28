@@ -338,6 +338,12 @@ function renderLook(a) {
     $('swMute').setAttribute('aria-checked', state.settings.mute ? 'true' : 'false');
     $('swAuto').setAttribute('aria-checked', state.settings.autoStart ? 'true' : 'false');
     $('swQuiet').setAttribute('aria-checked', state.settings.quiet ? 'true' : 'false');
+    if ($('swSwim')) {
+      $('swSwim').setAttribute('aria-checked', state.settings.swim ? 'true' : 'false');
+      if ($('swimHint')) $('swimHint').textContent = state.settings.swim
+        ? '正在桌面上自己游；透明处仍可点穿。'
+        : '关着时她待在你放的位置。';
+    }
     // 点击穿透默认是开的，只有明确关掉才显示成 off
     $('swClick').setAttribute('aria-checked', state.settings.clickThrough === false ? 'false' : 'true');
     const br = state.settings.bridge || {};
@@ -402,6 +408,15 @@ function renderLook(a) {
     const on = state.settings.clickThrough === false;
     state.settings.clickThrough = on;
     window.api.setSetting('clickThrough', on);
+    paintSettings();
+  });
+
+  const swSwim = $('swSwim');
+  if (swSwim) swSwim.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    state.settings.swim = !state.settings.swim;
+    // 走 setting:set，主进程对 swim 这一键有特判：起停巡游 + 落盘 + 刷托盘
+    window.api.setSetting('swim', !!state.settings.swim);
     paintSettings();
   });
 
