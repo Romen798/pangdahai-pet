@@ -434,6 +434,7 @@ function renderLook(a) {
     const age = $('stateAge');
     const line = $('actLine');
     const meta = $('actMeta');
+    const hist = $('actHistory');
     if (!dot || !name || !line) return;
 
     const snap = petSnap || {};
@@ -456,6 +457,22 @@ function renderLook(a) {
       meta.textContent = '';
       // 没有活动时，至少让人知道这个情绪已经持续了多久
       age.textContent = snap.stateSince ? ageText(Date.now() - snap.stateSince) : '';
+    }
+
+    if (hist) {
+      hist.textContent = '';
+      const items = Array.isArray(snap.history)
+        ? (a && a.label ? snap.history.slice(1, 4) : snap.history.slice(0, 3))
+        : [];
+      for (const h of items) {
+        if (!h || !h.label) continue;
+        const chip = document.createElement('span');
+        chip.className = 'actChip';
+        chip.textContent = h.label;
+        const src = SOURCE_TEXT[h.source] || h.source || '';
+        chip.title = [src, h.at ? ageText(Date.now() - h.at) + '前' : ''].filter(Boolean).join(' · ');
+        hist.appendChild(chip);
+      }
     }
   }
 

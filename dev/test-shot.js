@@ -14,6 +14,14 @@ const OUT = process.env.PET_OUT_DIR || path.join(__dirname, '..', 'docs', 'scree
 const which = process.argv[2] || 'pet';
 // 可选：PET_STATE=sleepy / working / annoyed ... 用来单拍某个状态
 const stateArg = process.env.PET_STATE || '';
+// 可选：PET_ACTIVITY='{"kind":"build","label":"正在构建","progress":40}' 拍徽标/进度条
+// 可选：PET_HISTORY='[{"kind":"code","label":"写代码"},...]' 拍面板「刚刚」
+function parseEnvJson(name) {
+  try { return process.env[name] ? JSON.parse(process.env[name]) : null; }
+  catch (e) { console.warn('[shot] bad ' + name + ': ' + e.message); return null; }
+}
+const activityArg = parseEnvJson('PET_ACTIVITY');
+const historyArg = parseEnvJson('PET_HISTORY');
 // 可选：PET_ASK=1 模拟"双击打开输入条 → 输入 → 回车 → 收到回复"
 //       PET_ASK=open 只打开输入条不发送，用来看输入框本身长什么样
 const askMode = process.env.PET_ASK || '';
@@ -24,7 +32,13 @@ const taskMode = process.env.PET_TASK || '';
 // 可选：PET_UI=micro 跑视线/微动作的断言；PET_UI=microshot 拍一张微动作的帧
 const uiMode = process.env.PET_UI || '';
 
-ipcMain.handle('pet:state:get', () => ({ state: stateArg || 'idle', mood: 60, line: '', ts: Date.now() }));
+ipcMain.handle('pet:state:get', () => ({
+  state: stateArg || (activityArg ? 'working' : 'idle'),
+  mood: 60, line: '', ts: Date.now(),
+  stateSince: Date.now() - 120000,
+  activity: activityArg,
+  history: Array.isArray(historyArg) ? historyArg : []
+}));
 ipcMain.handle('pet:event', () => ({ changed: false, state: stateArg || 'idle', mood: 60, line: '' }));
 ipcMain.handle('pet:ask', () => {
   if (taskMode) {
@@ -171,8 +185,15 @@ app.whenReady().then(async () => {
         id: 'a1', h: 7, m: 30, label: '起床', sound: 'chime', mute: true, isSnooze: false
       });
     }
-    if (which === 'pet' && stateArg) {
-      w.webContents.send('pet:state', { changed: true, state: stateArg, mood: 60, line: '', ts: Date.now() });
+    if ((which === 'pet' || which === 'panel') && (stateArg || activityArg || historyArg)) {
+      w.webContents.send('pet:state', {
+        changed: true,
+        state: stateArg || (activityArg ? 'working' : 'idle'),
+        mood: 60, line: '', ts: Date.now(),
+        stateSince: Date.now() - 120000,
+        activity: activityArg,
+        history: Array.isArray(historyArg) ? historyArg : []
+      });
     }
 
     if (which === 'pet' && uiMode === 'micro') {
