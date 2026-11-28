@@ -237,6 +237,12 @@ exports.activate = function (ctx) {
   ctx.commands.register('stop', '停止', () => session.stop());
   ctx.commands.register('skip', '跳过', () => session.skip());
 
+  // 面板改完时长，回一句，别让人觉得点了没反应
+  ctx.settings.onChange((key, value) => {
+    if (key === 'focusMin') ctx.say('好，接下来 ' + value + ' 分钟一轮。', 4500);
+    else if (key === 'breakMin') ctx.say('休息改成 ' + value + ' 分钟了。', 4500);
+  });
+
   const resumed = session.resume();
   if (resumed) ctx.say(resumed, 5000);
   else ctx.say('番茄钟在面板里等着，' + num('focusMin', 25) + ' 分钟一段。', 4000);
