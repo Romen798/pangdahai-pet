@@ -214,7 +214,7 @@ function feedPet() {
   data.pet.lastFeedTs = t;
   saveData();
   if (engine) pushPetState(engine.push('feed', {}), { quiet: true });
-  sendFx('hearts');
+  sendFx('feed');
   refreshTrayMenu();
 }
 
