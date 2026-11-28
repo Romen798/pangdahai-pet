@@ -45,7 +45,16 @@ ipcMain.handle('plugin:list', () => {
   const dir = process.env.PET_PLUGIN_DIR;
   if (!dir) return [];
   const { PluginHost } = require('../app/plugins/host');
-  const host = new PluginHost({});
+  let store = {};
+  try { store = JSON.parse(process.env.PET_PLUGIN_STORE_JSON || '{}') || {}; } catch (e) { store = {}; }
+  let cfg = {};
+  try { cfg = JSON.parse(process.env.PET_PLUGIN_CFG_JSON || '{}') || {}; } catch (e) { cfg = {}; }
+  const host = new PluginHost({
+    storeGet: (id) => store[id] || {},
+    storeSet: (id, obj) => { store[id] = obj; },
+    settingsGet: (id) => cfg[id] || {},
+    settingsSet: (id, obj) => { cfg[id] = obj; }
+  });
   host.loadAll(dir);
   return host.list();
 });
