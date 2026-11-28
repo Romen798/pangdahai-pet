@@ -344,6 +344,15 @@ function renderLook(a) {
         ? '正在桌面上自己游；透明处仍可点穿。'
         : '关着时她待在你放的位置。';
     }
+    if ($('swPond')) {
+      $('swPond').setAttribute('aria-checked', state.settings.pond ? 'true' : 'false');
+      if ($('pondHint')) {
+        const eaten = (state.pet && state.pet.pondEaten) || 0;
+        $('pondHint').textContent = state.settings.pond
+          ? '小鱼群开着；今天吃掉 ' + eaten + ' 条。'
+          : '小鱼群关着。';
+      }
+    }
     // 点击穿透默认是开的，只有明确关掉才显示成 off
     $('swClick').setAttribute('aria-checked', state.settings.clickThrough === false ? 'false' : 'true');
     const br = state.settings.bridge || {};
@@ -417,6 +426,16 @@ function renderLook(a) {
     state.settings.swim = !state.settings.swim;
     // 走 setting:set，主进程对 swim 这一键有特判：起停巡游 + 落盘 + 刷托盘
     window.api.setSetting('swim', !!state.settings.swim);
+    paintSettings();
+  });
+
+  const swPond = $('swPond');
+  if (swPond) swPond.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    state.settings.pond = !state.settings.pond;
+    if (state.settings.pond) state.settings.swim = true;
+    // 打开小鱼群会自动开始巡游；关掉只收鱼群，不强制停巡游
+    window.api.setSetting('pond', !!state.settings.pond);
     paintSettings();
   });
 

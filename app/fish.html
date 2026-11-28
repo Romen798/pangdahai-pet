@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小鱼</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  .fish {
+    position: absolute; left: 50%; top: 50%;
+    width: var(--w, 28px); height: var(--h, 16px);
+    transform: translate(-50%, -50%) scaleX(var(--dir, 1));
+    transform-origin: center;
+    pointer-events: none;
+  }
+  .fish .body {
+    position: absolute; left: 0; top: 0; width: 76%; height: 100%;
+    border-radius: 50%;
+    background: var(--c, #ffd166);
+    box-shadow: inset -3px -3px 0 rgba(0,0,0,.09), inset 2px 2px 0 rgba(255,255,255,.28);
+  }
+  .fish .tail {
+    position: absolute; left: -18%; top: 22%; width: 30%; height: 56%;
+    background: var(--c, #ffd166);
+    opacity: .9;
+    clip-path: polygon(100% 50%, 0 0, 0 100%);
+  }
+  .fish .eye {
+    position: absolute; right: 11%; top: 25%; width: 23%; aspect-ratio: 1;
+    border-radius: 50%; background: #fff;
+  }
+  .fish .eye::after {
+    content: ''; position: absolute; right: 12%; top: 22%; width: 55%; height: 55%;
+    border-radius: 50%; background: #20242a;
+  }
+</style>
+</head>
+<body style="background:transparent">
+  <div class="fish" id="fish">
+    <i class="tail"></i><i class="body"><i class="eye"></i></i>
+  </div>
+  <script>
+    (() => {
+      document.documentElement.style.background = 'transparent';
+      document.body.style.background = 'transparent';
+      const q = new URLSearchParams(location.search);
+      const r = Number.parseFloat(q.get('r')) || 10;
+      const w = Math.max(12, r * 2.3);
+      const h = Math.max(8, r * 1.3);
+      const fish = document.getElementById('fish');
+      fish.style.setProperty('--w', w.toFixed(1) + 'px');
+      fish.style.setProperty('--h', h.toFixed(1) + 'px');
+      fish.style.setProperty('--c', q.get('c') || '#ffd166');
+      fish.style.setProperty('--dir', q.get('dir') === '-1' ? '-1' : '1');
+    })();
+  </script>
+</body>
+</html>
