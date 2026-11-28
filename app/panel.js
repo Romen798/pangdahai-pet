@@ -484,6 +484,24 @@ function renderLook(a) {
     paintNow();
   }
 
+  /* ---------- 插件：只列出装了什么，不提供开关 ---------- */
+
+  function paintPlugins() {
+    const el = $('pluginList');
+    if (!el || !window.api.pluginList) return;
+    window.api.pluginList().then((list) => {
+      if (!Array.isArray(list) || !list.length) {
+        el.textContent = '还没装插件';
+        return;
+      }
+      el.textContent = list.map((p) => {
+        const tag = p.status === 'active' ? p.permissions.join('/') : '没装上：' + p.error;
+        return p.name + ' ' + p.version + ' · ' + tag;
+      }).join('\n');
+      el.style.whiteSpace = 'pre-line';
+    }).catch(() => { el.textContent = '插件列表读不到'; });
+  }
+
   /* ---------- 启动 ---------- */
   window.api.getState().then((s) => {
     if (s && Array.isArray(s.alarms)) {
@@ -496,6 +514,7 @@ function renderLook(a) {
     paintName();
     paintPetStats();
     paintGameBest();
+    paintPlugins();
     loadLook();
     render();
     tickClock();

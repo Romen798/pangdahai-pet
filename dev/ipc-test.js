@@ -56,7 +56,8 @@ function check(name, fn) {
 const EXPECT = {
   handle: [
     'skin:metrics', 'state:get', 'pet:feed', 'pet:state:get', 'pet:event', 'pet:ask',
-    'name:set', 'game:open', 'game:info', 'game:result', 'appearance:get', 'bridge:check'
+    'name:set', 'game:open', 'game:info', 'game:result', 'appearance:get', 'bridge:check',
+    'plugin:list'
   ],
   on: [
     'state:set', 'setting:set', 'appearance:set', 'bridge:config',
@@ -66,9 +67,9 @@ const EXPECT = {
   ]
 };
 
-check('main.js 能加载，且注册了 27 个频道', () => {
+check('main.js 能加载，且注册了 28 个频道', () => {
   require('../app/main.js');
-  assert.strictEqual(Object.keys(handled).length, 12, 'handle 数量不对');
+  assert.strictEqual(Object.keys(handled).length, 13, 'handle 数量不对');
   assert.strictEqual(Object.keys(listed).length, 15, 'on 数量不对');
 });
 

@@ -232,6 +232,15 @@ class PetEngine {
       return this._set('attention', '', false);
     }
 
+    // 插件：只动活动层，不碰表情。插件没有资格让鲸鱼换脸。
+    if (type === 'plugin') {
+      const r = Object.assign({ changed: false }, this.snapshot());
+      if (Object.prototype.hasOwnProperty.call(payload, 'activity')) {
+        r.activityChanged = this.setActivity(payload.activity, 'plugin').changed;
+      }
+      return r;
+    }
+
     if (type === 'alarm') {
       this.lastPoke = t;
       // 闹钟也挂一条活动：徽标显示「闹钟：xx」，而不是只闪一下 attention

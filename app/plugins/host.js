@@ -1,0 +1,212 @@
+/*
+ * 插件宿主：把「清单合法的插件」变成「拿到受限 ctx 的运行实例」。
+ *
+ * 内核只做三件事：显示、状态、装插件。装插件 = 这个文件。
+ *
+ *   1. 扫描目录 → manifest.js 校验 → 坏包直接标红，不进宿主
+ *   2. 给每个合法插件一个 ctx，只暴露它 permissions 里申请过的能力
+ *   3. 插件抛错只影响它自己：记一行日志、标记 failed，桌宠照常跑
+ *
+ * 目前只实现 say / activity 两项能力，其余权限先占位拒绝（申请了就报错），
+ * 等 M2 接线再逐项放开。ctx 契约见 docs/优化路线与分工.md 第 3 节。
+ */
+'use strict';
+
+const path = require('path');
+const { readManifest } = require('./manifest');
+
+const HOST_VERSION = '1.0.0';
+// 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
+const SUPPORTED = ['say', 'activity'];
+const PLUGIN_LABEL_MAX = 40;       // 插件徽标文字比内核更紧
+const PLUGIN_TTL_MAX_MS = 5 * 60000; // 插件最多挂 5 分钟
+const RATE_PER_MIN = 60;           // 每个插件每分钟最多调用 60 次
+
+function text(v, max) {
+  return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+}
+
+class PluginHost {
+  /**
+   * @param {object} deps
+   * @param {(result:object, opts?:object)=>void} deps.pushPetState 推状态给渲染端
+   * @param {(line:object)=>void} deps.petSay 主动说话
+   * @param {(msg:string)=>void} [deps.log]
+   * @param {() => number} [deps.now]
+   */
+  constructor(deps = {}) {
+    this.pushPetState = deps.pushPetState || (() => {});
+    this.petSay = deps.petSay || (() => {});
+    this.log = deps.log || (() => {});
+    this.now = deps.now || (() => Date.now());
+    this.plugins = new Map();   // id -> { manifest, dir, api, status, error }
+    this.rates = new Map();     // id -> 最近一分钟的调用时间戳
+    this.engine = null;         // 懒绑定：main.js 里 engine 可能比宿主晚建
+  }
+
+  bind(engine) { this.engine = engine; }
+
+  /** 扫描并加载一个目录下的全部插件；返回每个插件的状态，给面板用 */
+  loadAll(root) {
+    const out = [];
+    let names = [];
+    try { names = require('fs').readdirSync(root); } catch (e) { return out; }
+    for (const name of names) {
+      if (name.startsWith('.')) continue;
+      const dir = path.join(root, name);
+      out.push(this.load(dir));
+    }
+    return out;
+  }
+
+  /** 加载一个插件目录。任何失败都不抛出，只返回 ok:false + 人话原因 */
+  load(dir) {
+    const r = readManifest(dir, { hostVersion: HOST_VERSION });
+    if (!r.ok) {
+      this.log('plugin 跳过 ' + dir + '：' + r.errors.join('；'));
+      return { ok: false, id: path.basename(dir), errors: r.errors };
+    }
+    const m = r.manifest;
+    const unsupported = m.permissions.filter((p) => SUPPORTED.indexOf(p) < 0);
+    if (unsupported.length) {
+      const errors = ['宿主 1.x 还没实现这些能力：' + unsupported.join('、')];
+      this.log('plugin 跳过 ' + m.id + '：' + errors[0]);
+      return { ok: false, id: m.id, errors };
+    }
+    // 同 id 重复装：后加载的不覆盖先加载的，避免两份代码抢一个徽标
+    if (this.plugins.has(m.id)) {
+      return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
+    }
+
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null };
+    this.plugins.set(m.id, rec);
+
+    let entry;
+    try {
+      entry = require(path.join(dir, m.entry));
+    } catch (e) {
+      rec.status = 'failed';
+      rec.error = '入口加载失败：' + e.message;
+      this.log('plugin ' + m.id + ' ' + rec.error);
+      return { ok: false, id: m.id, errors: [rec.error] };
+    }
+
+    const activate = entry && (entry.activate || (typeof entry === 'function' ? entry : null));
+    if (!activate) {
+      rec.status = 'failed';
+      rec.error = '入口没导出 activate(ctx)';
+      return { ok: false, id: m.id, errors: [rec.error] };
+    }
+
+    try {
+      rec.api = activate(this._ctx(m)) || null;
+      rec.status = 'active';
+      this.log('plugin 已加载 ' + m.id + '@' + m.version);
+      return { ok: true, id: m.id, manifest: m, warnings: r.warnings };
+    } catch (e) {
+      rec.status = 'failed';
+      rec.error = 'activate 抛错：' + e.message;
+      this.log('plugin ' + m.id + ' ' + rec.error);
+      return { ok: false, id: m.id, errors: [rec.error] };
+    }
+  }
+
+  /** 卸载一个插件：先让它自己 deactivate，再清掉它的活动 */
+  unload(id) {
+    const rec = this.plugins.get(id);
+    if (!rec) return false;
+    const api = rec.api;
+    if (api && typeof api.deactivate === 'function') {
+      try { api.deactivate(); } catch (e) { this.log('plugin ' + id + ' deactivate 抛错：' + e.message); }
+    }
+    this.plugins.delete(id);
+    this.rates.delete(id);
+    this._clearActivity(id);
+    this.log('plugin 已卸载 ' + id);
+    return true;
+  }
+
+  unloadAll() {
+    for (const id of Array.from(this.plugins.keys())) this.unload(id);
+  }
+
+  list() {
+    return Array.from(this.plugins.values()).map((p) => ({
+      id: p.manifest.id, name: p.manifest.name, version: p.manifest.version,
+      description: p.manifest.description, permissions: p.manifest.permissions.slice(),
+      status: p.status, error: p.error
+    }));
+  }
+
+  /* ---------------- 以下都是宿主内部 ---------------- */
+
+  // 限流：一个插件刷爆徽标，比没有徽标更糟
+  _overRate(id) {
+    const t = this.now();
+    const arr = (this.rates.get(id) || []).filter((x) => t - x < 60000);
+    if (arr.length >= RATE_PER_MIN) { this.rates.set(id, arr); return true; }
+    arr.push(t);
+    this.rates.set(id, arr);
+    return false;
+  }
+
+  _ctx(m) {
+    const id = m.id;
+    const has = (p) => m.permissions.indexOf(p) >= 0;
+    const ctx = {
+      id,
+      manifest: JSON.parse(JSON.stringify(m)),
+      hostVersion: HOST_VERSION,
+      log: (msg) => this.log('[plugin ' + id + '] ' + text(msg, 200))
+    };
+
+    if (has('activity')) {
+      ctx.activity = {
+        // 插件只给 kind/label/progress；source 和 ttl 由宿主钉死，插件改不了来源
+        set: (a) => this._setActivity(id, a),
+        clear: () => this._clearActivity(id)
+      };
+    }
+    if (has('say')) {
+      ctx.say = (t, ms) => this._say(id, t, ms);
+    }
+    return ctx;
+  }
+
+  _setActivity(id, a) {
+    if (!this.engine) return false;
+    if (this._overRate(id)) { this.log('[plugin ' + id + '] 调用太频繁，这次 activity 被丢了'); return false; }
+    const label = text(a && a.label, PLUGIN_LABEL_MAX);
+    if (!label) return false;
+    const kind = String((a && a.kind) || 'custom');
+    const progress = Number(a && a.progress);
+    const ttlRaw = Number(a && a.ttlMs);
+    const r = this.engine.push('plugin', {
+      activity: {
+        kind,
+        label,
+        progress: Number.isFinite(progress) ? progress : null,
+        source: 'plugin',
+        ttlMs: Number.isFinite(ttlRaw) && ttlRaw > 0 ? Math.min(ttlRaw, PLUGIN_TTL_MAX_MS) : undefined
+      }
+    });
+    this.pushPetState(r, { quiet: true });
+    return true;
+  }
+
+  _clearActivity(id) {
+    if (!this.engine || !this.engine.activity || this.engine.activity.source !== 'plugin') return;
+    const r = this.engine.push('plugin', { activity: null });
+    this.pushPetState(r, { quiet: true });
+  }
+
+  _say(id, t, ms) {
+    if (this._overRate(id)) return false;
+    const line = text(t, 60);
+    if (!line) return false;
+    this.petSay({ text: line, ms: Math.max(1200, Math.min(Number(ms) || 4000, 8000)), force: false, kind: 'plugin' });
+    return true;
+  }
+}
+
+module.exports = { PluginHost, HOST_VERSION, SUPPORTED, PLUGIN_LABEL_MAX, PLUGIN_TTL_MAX_MS, RATE_PER_MIN };

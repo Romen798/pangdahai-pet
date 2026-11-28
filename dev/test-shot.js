@@ -23,9 +23,21 @@ const sayArg = process.env.PET_SAY === '1';
 const taskMode = process.env.PET_TASK || '';
 // 可选：PET_UI=micro 跑视线/微动作的断言；PET_UI=microshot 拍一张微动作的帧
 const uiMode = process.env.PET_UI || '';
+// 可选：PET_ACTIVITY='{"kind":"focus","label":"专注中","progress":30,"source":"plugin"}' 拍活动徽标
+let activityArg = null;
+try { activityArg = process.env.PET_ACTIVITY ? JSON.parse(process.env.PET_ACTIVITY) : null; } catch (e) { activityArg = null; }
 
-ipcMain.handle('pet:state:get', () => ({ state: stateArg || 'idle', mood: 60, line: '', ts: Date.now() }));
+ipcMain.handle('pet:state:get', () => ({ state: stateArg || 'idle', mood: 60, line: '', ts: Date.now(), activity: activityArg }));
 ipcMain.handle('pet:event', () => ({ changed: false, state: stateArg || 'idle', mood: 60, line: '' }));
+// 可选：PET_PLUGIN_DIR 指向插件目录，面板的「插件」卡就按真实宿主的结果画
+ipcMain.handle('plugin:list', () => {
+  const dir = process.env.PET_PLUGIN_DIR;
+  if (!dir) return [];
+  const { PluginHost } = require('../app/plugins/host');
+  const host = new PluginHost({});
+  host.loadAll(dir);
+  return host.list();
+});
 ipcMain.handle('pet:ask', () => {
   if (taskMode) {
     return { ok: true, task: true, id: 't-1', ack: '接了：「盯一下构建」。跑完我叫你。' };
@@ -171,8 +183,8 @@ app.whenReady().then(async () => {
         id: 'a1', h: 7, m: 30, label: '起床', sound: 'chime', mute: true, isSnooze: false
       });
     }
-    if (which === 'pet' && stateArg) {
-      w.webContents.send('pet:state', { changed: true, state: stateArg, mood: 60, line: '', ts: Date.now() });
+    if (which === 'pet' && (stateArg || activityArg)) {
+      w.webContents.send('pet:state', { changed: true, state: stateArg || 'idle', mood: 60, line: '', ts: Date.now(), activity: activityArg });
     }
 
     if (which === 'pet' && uiMode === 'micro') {
