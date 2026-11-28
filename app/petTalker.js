@@ -10,7 +10,7 @@
 
 'use strict';
 
-const { mergePool } = require('./lines');
+const { mergePool, pickLine, DEFAULT_COOLDOWN } = require('./lines');
 
 const POOLS = {
   done: ['这条过了。', '干完了，歇会儿。', '收工。', '跑完了，没炸。'],
@@ -31,13 +31,6 @@ const DEFAULTS = {
   lateTo: 5
 };
 
-function pick(pool, last) {
-  if (!pool || !pool.length) return '';
-  let i = Math.floor(Math.random() * pool.length);
-  if (pool.length > 1 && i === last) i = (i + 1) % pool.length;
-  return pool[i];
-}
-
 class PetTalker {
   constructor(opts = {}) {
     this.cfg = Object.assign({}, DEFAULTS);
@@ -49,7 +42,7 @@ class PetTalker {
     const t = this.now();
     this.lastActivity = t;
     this.lastSayAt = t;          // 刚启动的 6 分钟内不说话
-    this.lastKind = {};
+    this.lineHistory = {};       // 每类主动台词最近说的两句，用来做冷却
     // 用户自定义的主动台词：{ 场景: [句子] }，没填就只用默认池
     this.customLines = (opts.customLines && typeof opts.customLines === 'object') ? opts.customLines : {};
     this.nudged = false;
@@ -75,10 +68,10 @@ class PetTalker {
 
   _emit(kind, t) {
     const pool = mergePool(POOLS[kind], this.customLines[kind]);
-    const text = pick(pool, this.lastKind[kind]);
-    this.lastKind[kind] = pool.indexOf(text);
+    const picked = pickLine(pool, this.lineHistory[kind], DEFAULT_COOLDOWN);
+    this.lineHistory[kind] = picked.recent;
     this.lastSayAt = t;
-    return { kind, text };
+    return { kind, text: picked.text };
   }
 
   // 状态回落：只在"活干完了"的时候说，聊天成功、报错恢复不算

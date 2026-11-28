@@ -14,7 +14,7 @@
 
 const path = require('path');
 const { readManifest } = require('./manifest');
-const { mergePool } = require('../lines');
+const { mergePool, pickLine, DEFAULT_COOLDOWN } = require('../lines');
 
 const HOST_VERSION = '1.0.0';
 // 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
@@ -55,7 +55,7 @@ class PluginHost {
     this.settingsGet = deps.settingsGet || (() => ({}));
     this.settingsSet = deps.settingsSet || (() => {});
     this.linesGet = deps.linesGet || (() => []);
-    this.lastLine = new Map();   // 插件id|场景 -> 上一句，避免连着重复
+    this.lineHistory = new Map();   // 插件id|场景 -> 最近两句，用来做冷却
     this.plugins = new Map();   // id -> { manifest, dir, api, status, error }
     this.rates = new Map();     // id -> 最近一分钟的调用时间戳
     this.engine = null;         // 懒绑定：main.js 里 engine 可能比宿主晚建
@@ -223,10 +223,9 @@ class PluginHost {
     const pool = mergePool(defaults, Array.isArray(custom) ? custom : []);
     if (!pool.length) return '';
     const key = id + '|' + String(scene);
-    let i = Math.floor(Math.random() * pool.length);
-    if (pool.length > 1 && i === this.lastLine.get(key)) i = (i + 1) % pool.length;
-    this.lastLine.set(key, i);
-    return pool[i].replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
+    const picked = pickLine(pool, this.lineHistory.get(key), DEFAULT_COOLDOWN);
+    this.lineHistory.set(key, picked.recent);
+    return picked.text.replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
   }
 
   /** 面板用：每个插件声明了哪些台词场景（插件导出 LINE_SCENES） */
