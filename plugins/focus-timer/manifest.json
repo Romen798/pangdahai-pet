@@ -1,10 +1,10 @@
 {
   "id": "focus-timer",
   "name": "番茄钟",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "host": "1.x",
-  "description": "25 分钟专注 + 5 分钟休息，徽标显示倒计时",
+  "description": "25/15/45 分钟专注 + 5 分钟休息，重启后接着倒计时，记今日番茄数",
   "author": "Romen798",
-  "permissions": ["activity", "say", "commands"],
+  "permissions": ["activity", "say", "commands", "storage"],
   "entry": "index.js"
 }

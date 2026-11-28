@@ -17,12 +17,15 @@ const { readManifest } = require('./manifest');
 
 const HOST_VERSION = '1.0.0';
 // 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
-const SUPPORTED = ['say', 'activity', 'commands'];
+const SUPPORTED = ['say', 'activity', 'commands', 'storage'];
 const PLUGIN_LABEL_MAX = 40;       // 插件徽标文字比内核更紧
 const PLUGIN_TTL_MAX_MS = 5 * 60000; // 插件最多挂 5 分钟
 const RATE_PER_MIN = 60;           // 每个插件每分钟最多调用 60 次
 const COMMANDS_MAX = 6;            // 一个插件最多 6 个按钮
 const CMD_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+const STORE_KEY_RE = /^[a-z0-9._-]{1,32}$/;
+const STORE_BYTES_MAX = 2048;      // 每个插件最多存 2 KB，不做数据库
+const STORE_VALUE_MAX = 800;       // 单个值序列化后最多 800 字符
 
 function text(v, max) {
   return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
@@ -35,12 +38,16 @@ class PluginHost {
    * @param {(line:object)=>void} deps.petSay 主动说话
    * @param {(msg:string)=>void} [deps.log]
    * @param {() => number} [deps.now]
+   * @param {(id:string)=>object} [deps.storeGet] 读某插件上一次存的键值
+   * @param {(id:string, obj:object)=>void} [deps.storeSet] 落盘某插件的键值
    */
   constructor(deps = {}) {
     this.pushPetState = deps.pushPetState || (() => {});
     this.petSay = deps.petSay || (() => {});
     this.log = deps.log || (() => {});
     this.now = deps.now || (() => Date.now());
+    this.storeGet = deps.storeGet || (() => ({}));
+    this.storeSet = deps.storeSet || (() => {});
     this.plugins = new Map();   // id -> { manifest, dir, api, status, error }
     this.rates = new Map();     // id -> 最近一分钟的调用时间戳
     this.engine = null;         // 懒绑定：main.js 里 engine 可能比宿主晚建
@@ -80,7 +87,7 @@ class PluginHost {
       return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
     }
 
-    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [] };
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null };
     this.plugins.set(m.id, rec);
 
     let entry;
@@ -201,7 +208,59 @@ class PluginHost {
         }
       };
     }
+    if (has('storage')) {
+      // 插件自己的小抽屉：键值都能 JSON，总量 2 KB。宿主每写一次就落盘，
+      // 重启后还在——插件不用自己碰文件系统。
+      ctx.storage = {
+        get: (key, fallback) => this._storeGet(rec, key, fallback),
+        set: (key, value) => this._storeSet(rec, key, value),
+        remove: (key) => this._storeRemove(rec, key)
+      };
+    }
     return ctx;
+  }
+
+  _storeGet(rec, key, fallback) {
+    const k = String(key == null ? '' : key);
+    if (!STORE_KEY_RE.test(k)) return fallback === undefined ? null : fallback;
+    if (!rec.store) rec.store = this._loadStore(rec.manifest.id);
+    if (!Object.prototype.hasOwnProperty.call(rec.store, k)) return fallback === undefined ? null : fallback;
+    try { return JSON.parse(JSON.stringify(rec.store[k])); } catch (e) { return fallback === undefined ? null : fallback; }
+  }
+
+  _storeSet(rec, key, value) {
+    const k = String(key == null ? '' : key);
+    if (!STORE_KEY_RE.test(k)) return false;
+    let json;
+    try { json = JSON.stringify(value); } catch (e) { return false; }
+    if (json === undefined || json.length > STORE_VALUE_MAX) return false;
+    if (!rec.store) rec.store = this._loadStore(rec.manifest.id);
+    const next = Object.assign({}, rec.store, { [k]: JSON.parse(json) });
+    if (JSON.stringify(next).length > STORE_BYTES_MAX) {
+      this.log('[plugin ' + rec.manifest.id + '] storage 超过 ' + STORE_BYTES_MAX + ' 字节，这次写入被拒');
+      return false;
+    }
+    rec.store = next;
+    try { this.storeSet(rec.manifest.id, next); } catch (e) { this.log('storage 落盘失败：' + e.message); }
+    return true;
+  }
+
+  _storeRemove(rec, key) {
+    const k = String(key == null ? '' : key);
+    if (!STORE_KEY_RE.test(k)) return false;
+    if (!rec.store) rec.store = this._loadStore(rec.manifest.id);
+    if (!Object.prototype.hasOwnProperty.call(rec.store, k)) return false;
+    const next = Object.assign({}, rec.store);
+    delete next[k];
+    rec.store = next;
+    try { this.storeSet(rec.manifest.id, next); } catch (e) { /* 忽略 */ }
+    return true;
+  }
+
+  _loadStore(id) {
+    let raw = null;
+    try { raw = this.storeGet(id); } catch (e) { return {}; }
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   }
 
   _setActivity(id, a) {

@@ -47,7 +47,9 @@ let data = {
     // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
     quiet: false, clickThrough: true
   },
-  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }
+  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
+  // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
+  plugins: {}
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -70,6 +72,7 @@ function loadData() {
       if (!data.settings.outfit) data.settings.outfit = 'none';
       data.settings.petName = normalizeName(data.settings.petName);
       data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }, d.pet || {});
+      data.plugins = (d.plugins && typeof d.plugins === 'object' && !Array.isArray(d.plugins)) ? d.plugins : {};
     }
   } catch (e) { /* 首次运行没有文件 */ }
 }
@@ -730,7 +733,9 @@ function initPlugins() {
   pluginHost = new PluginHost({
     pushPetState,
     petSay,
-    log: (msg) => console.log('[plugin-host] ' + msg)
+    log: (msg) => console.log('[plugin-host] ' + msg),
+    storeGet: (id) => (data.plugins && data.plugins[id]) || {},
+    storeSet: (id, obj) => { data.plugins[id] = obj; saveData(); }
   });
   pluginHost.bind(engine);
   try {
