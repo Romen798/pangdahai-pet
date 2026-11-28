@@ -30,6 +30,55 @@
     return undefined;
   }
 
+  /* ---------- 点击穿透：空白处不该挡住下面的窗口 ---------- */
+
+  // 窗口是 260x330 的透明矩形，她只占底部 200x230。不穿透的话，
+  // 鲸鱼头顶那一大片透明区会把桌面图标的点击全吃掉。
+  const stage = document.querySelector('.stage');
+  let passthrough = false;   // 当前是否处于穿透态
+  let ctEnabled = true;      // 用户是否开着「点击穿透」
+  let quietMode = false;     // 安静模式：不主动说话、不做装饰性小动作
+
+  // 鼠标是否落在她身上。输入条开着时，它本身也算实体。
+  function onPet(x, y) {
+    if (askWrap.classList.contains('show')) {
+      const a = askWrap.getBoundingClientRect();
+      if (x >= a.left && x <= a.right && y >= a.top && y <= a.bottom) return true;
+    }
+    if (!stage) return false;
+    const r = stage.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    // 鲸鱼是圆的，包围盒四角是透明像素；内缩一成再判，别在角上截走点击
+    const ix = r.width * 0.1, iy = r.height * 0.1;
+    return x >= r.left + ix && x <= r.right - ix && y >= r.top + iy && y <= r.bottom - iy;
+  }
+
+  function wantPass(next) {
+    const want = ctEnabled ? !!next : false;
+    if (want === passthrough) return;
+    passthrough = want;
+    call('petPassthrough', want);
+  }
+
+  // 安静模式下停掉"自己找话"和"自己动"；摸她喂她这类用户触发的反馈照常给，
+  // 否则安静模式会像"桌宠坏了"
+  function applyDndState(st) {
+    if (!st) return;
+    ctEnabled = st.clickThrough !== false;
+    quietMode = !!st.quiet;
+    if (!ctEnabled) wantPass(false);
+  }
+
+  // 托盘或面板改了这两项，主进程发 state:changed，重拉一次 settings 就够了
+  function reloadDnd() {
+    if (!api || typeof api.getState !== 'function') return;
+    api.getState()
+      .then((s) => { if (s && s.settings) applyDndState(s.settings); })
+      .catch(() => { /* 测试环境没有处理器 */ });
+  }
+  on('onStateChanged', reloadDnd);
+  reloadDnd();
+
   // 名字由主进程推过来（设置里可改），台词里用 {name} 占位
   let selfName = '大肥鲸';
 
@@ -308,7 +357,7 @@
   // 喷水：高兴／被摸头时来一下，3.5 秒内不连喷（喷多了像漏水）
   let lastSpoutAt = 0;
   function spout() {
-    if (!skinReady || !spoutEl) return;
+    if (!skinReady || !spoutEl || quietMode) return;
     const now = Date.now();
     if (now - lastSpoutAt < 3500) return;
     lastSpoutAt = now;
@@ -375,6 +424,20 @@
   /* ---------- 拖拽与点击 ---------- */
 
   let downX = 0, downY = 0, moved = false, dragging = false;
+
+  // 穿透的判定跟着鼠标走：她身上吃事件，别处一律让给下面的窗口。
+  // 拖拽中必须保持非穿透 —— 一旦穿透，mouseup 收不到，dragState 清不掉，
+  // 主循环就会一直拿光标位置拖着她跑。
+  document.addEventListener('mousemove', (e) => {
+    if (dragging) { wantPass(false); return; }
+    wantPass(!onPet(e.clientX, e.clientY));
+  });
+
+  // 松手后光标可能已经不在她身上，重新判一次
+  document.addEventListener('mouseup', (e) => {
+    if (e.button !== 0) return;
+    wantPass(!onPet(e.clientX, e.clientY));
+  });
 
   document.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
@@ -455,6 +518,7 @@
 
   setInterval(() => {
     if (asking) return;
+    if (quietMode) return;
     if (bubble.classList.contains('show')) return;
     if (Date.now() < sayLockUntil) return;
     if (Math.random() < 0.22) say(randomLine(), 2600);
@@ -464,6 +528,7 @@
 
   setInterval(() => {
     if (dragging || asking || !active) return;
+    if (quietMode) return;
     if (bubble.classList.contains('show')) return;
     const st = document.body.dataset.state || 'idle';
     if (st !== 'idle' && st !== 'sleepy' && st !== 'happy') return;

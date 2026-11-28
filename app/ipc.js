@@ -22,7 +22,8 @@ function registerIpc(ctx) {
     saveData, ensurePetDay, petSay, pushPetState, sendFx, feedPet,
     refreshTrayMenu, petName, applyPetName,
     openGame, openPanel, dismissRing,
-    currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText
+    currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText,
+    setQuiet, setClickThrough
   } = ctx;
 
   /* ---------------- 皮肤图层量测 ---------------- */
@@ -50,6 +51,9 @@ function registerIpc(ctx) {
   ipcMain.on('setting:set', (e, k, v) => {
     const data = ctx.data;
     const panelWin = ctx.panelWin;
+    // 这两项除了落盘，还要通知桌宠并立刻重设窗口穿透，比普通设置多做两件事
+    if (k === 'quiet') return setQuiet(v);
+    if (k === 'clickThrough') return setClickThrough(v);
     data.settings[k] = v;
     if (k === 'autoStart') {
       app.setLoginItemSettings({ openAtLogin: !!v, path: process.execPath, args: [app.getAppPath()] });
@@ -269,6 +273,21 @@ function registerIpc(ctx) {
   ipcMain.on('pet:context', () => {
     const tray = ctx.tray;
     if (tray) tray.popUpContextMenu();
+  });
+
+  /* ---------------- 不打扰 ---------------- */
+
+  // 渲染端报"鼠标在不在我身上"：她在的地方吃事件，透明区域让给下面的窗口。
+  // 用户关掉这个功能时一律不穿透 —— 否则渲染端喊什么都生效，就关不掉了。
+  ipcMain.on('pet:passthrough', (e, ignore) => {
+    const petWin = ctx.petWin;
+    if (!petWin || petWin.isDestroyed()) return;
+    if (ctx.data.settings.clickThrough === false) {
+      try { petWin.setIgnoreMouseEvents(false); } catch (err) { /* 窗口正在销毁 */ }
+      return;
+    }
+    const on = !!ignore;
+    try { petWin.setIgnoreMouseEvents(on, { forward: on }); } catch (err) { /* 窗口正在销毁 */ }
   });
 
   /* ---------------- 响铃 ---------------- */

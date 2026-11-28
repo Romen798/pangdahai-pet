@@ -308,6 +308,13 @@
   .sw[aria-checked="true"] { background: var(--accent); }
   .sw[aria-checked="true"]::after { transform: translateX(17px); background: #fff; }
 
+  /* 不打扰：一行一条，说明文字在左，开关在右 */
+  .swLine { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+  .swLine + .swLine { border-top: 1px solid var(--line); }
+  .swText { flex: 1; min-width: 0; }
+  .swK { font-size: 13px; }
+  .swDesc { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+
   /* 底栏 */
   .foot {
     flex: none;
@@ -350,6 +357,24 @@
       <button type="button" class="lookFeed" id="feedBtn">喂她一条鱼干</button>
       <button type="button" class="lookFeed" id="gameBtn">玩一局 · 大鱼吃小鱼</button>
       <div class="lookHint" id="petStats"></div>
+    </div>
+
+    <div class="card">
+      <div class="formHead"><span>不打扰</span></div>
+      <div class="swLine">
+        <div class="swText">
+          <div class="swK">安静模式</div>
+          <div class="swDesc">不主动开口、不做小动作。摸她喂她照常有反应，闹钟照响。</div>
+        </div>
+        <button class="sw" id="swQuiet" aria-checked="false"></button>
+      </div>
+      <div class="swLine">
+        <div class="swText">
+          <div class="swK">点击穿透</div>
+          <div class="swDesc">她周围的透明区域不再挡住下面的窗口。开着时只有她身上能点。</div>
+        </div>
+        <button class="sw" id="swClick" aria-checked="true"></button>
+      </div>
     </div>
 
     <div class="card">

@@ -336,6 +336,9 @@ function renderLook(a) {
   function paintSettings() {
     $('swMute').setAttribute('aria-checked', state.settings.mute ? 'true' : 'false');
     $('swAuto').setAttribute('aria-checked', state.settings.autoStart ? 'true' : 'false');
+    $('swQuiet').setAttribute('aria-checked', state.settings.quiet ? 'true' : 'false');
+    // 点击穿透默认是开的，只有明确关掉才显示成 off
+    $('swClick').setAttribute('aria-checked', state.settings.clickThrough === false ? 'false' : 'true');
     const br = state.settings.bridge || {};
     $('wbHost').value = br.host || '192.168.1.8';
     $('wbPort').value = br.port || 7451;
@@ -381,6 +384,23 @@ function renderLook(a) {
     ev.preventDefault();
     state.settings.autoStart = !state.settings.autoStart;
     window.api.setSetting('autoStart', state.settings.autoStart);
+    paintSettings();
+  });
+
+  $('swQuiet').addEventListener('click', (ev) => {
+    ev.preventDefault();
+    state.settings.quiet = !state.settings.quiet;
+    // 走 setting:set，主进程对 quiet 这一键有特判：落盘 + 通知桌宠 + 刷托盘
+    window.api.setSetting('quiet', !!state.settings.quiet);
+    paintSettings();
+  });
+
+  $('swClick').addEventListener('click', (ev) => {
+    ev.preventDefault();
+    // 默认开着，所以第一次点它是"关掉"
+    const on = state.settings.clickThrough === false;
+    state.settings.clickThrough = on;
+    window.api.setSetting('clickThrough', on);
     paintSettings();
   });
 
