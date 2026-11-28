@@ -6,7 +6,13 @@
 'use strict';
 
 const assert = require('assert');
-const { _createSession } = require('../plugins/focus-timer');
+const { _createSession, LINES } = require('../plugins/focus-timer');
+
+// 台词按池子校验：把 {n}/{min} 填上，只要落在池子里就算对
+function inPool(pool, text, args) {
+  const filled = LINES[pool].map((t) => t.replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m)));
+  return filled.indexOf(text) >= 0;
+}
 
 let pass = 0;
 const fails = [];
@@ -80,7 +86,8 @@ check('25 分钟到点：计数 +1，进休息，徽标带今日个数，柱图�
   for (let i = 0; i < FOCUS; i++) b.advance(1000);
   assert.strictEqual(b.s.phase, 'break');
   assert.strictEqual(b.s.doneToday, 1);
-  assert.ok(b.says[0].text.indexOf('第 1 个专注完成') >= 0, b.says[0].text);
+  assert.ok(inPool('complete', b.says[b.says.length - 1].text, { n: 1, min: 5 }), b.says[b.says.length - 1].text);
+  assert.ok(inPool('start', b.says[0].text, { min: 25 }), '开始也该说一句：' + b.says[0].text);
   const last = b.badges[b.badges.length - 1];
   assert.strictEqual(last.label, '休息 05:00 · 🍅1');
   assert.strictEqual(last.kind, 'wait');
@@ -94,7 +101,7 @@ check('休息到点：清掉徽标、再说一句', () => {
   b.s.start();
   for (let i = 0; i < FOCUS + 5 * 60; i++) b.advance(1000);
   assert.strictEqual(b.s.phase, null);
-  assert.strictEqual(b.says[b.says.length - 1].text, '休息结束，回来继续。');
+  assert.ok(inPool('breakEnd', b.says[b.says.length - 1].text), b.says[b.says.length - 1].text);
   assert.strictEqual(b.cleared, 1);
 });
 
@@ -125,7 +132,7 @@ check('自定义时长：40 分钟专注 + 10 分钟休息立刻生效', () => {
   for (let i = 0; i < 40 * 60; i++) b.advance(1000);
   assert.strictEqual(b.s.phase, 'break');
   assert.strictEqual(b.badges[b.badges.length - 1].label, '休息 10:00 · 🍅1');
-  assert.ok(b.says[0].text.indexOf('休息 10 分钟') >= 0, b.says[0].text);
+  assert.ok(inPool('complete', b.says[b.says.length - 1].text, { n: 1, min: 10 }), b.says[b.says.length - 1].text);
 });
 
 check('休息中改时长：下一段才用新值，当前这段不跳', () => {
@@ -199,6 +206,27 @@ check('重启恢复：休息段也接着走', () => {
   const greeting = b.s.resume();
   assert.strictEqual(greeting, '休息还剩 04:00。');
   assert.strictEqual(b.s.phase, 'break');
+});
+
+check('台词：停止/跳过各有一句，同一句不连着出现两次', () => {
+  const b = bench();
+  b.s.start();
+  assert.ok(inPool('start', b.says[0].text, { min: 25 }));
+  b.s.skip();
+  assert.ok(inPool('skipFocus', b.says[b.says.length - 1].text), b.says[b.says.length - 1].text);
+  b.s.stop();
+  assert.ok(inPool('stopBreak', b.says[b.says.length - 1].text), b.says[b.says.length - 1].text);
+  b.s.start(); b.s.stop();
+  assert.ok(inPool('stopFocus', b.says[b.says.length - 1].text), b.says[b.says.length - 1].text);
+  // 连开 30 次：任意相邻两句都不能相同
+  let prev = '';
+  for (let i = 0; i < 30; i++) {
+    b.s.start();
+    const cur = b.says[b.says.length - 1].text;
+    assert.notStrictEqual(cur, prev, '相邻两句重复了：「' + cur + '」');
+    prev = cur;
+    b.s.stop();
+  }
 });
 
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
