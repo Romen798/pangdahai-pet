@@ -14,6 +14,7 @@ const { normalizeSkin, normalizeOutfit, listSkins, OUTFITS } = require('./skins'
 const { buildContext } = require('./petContext');
 const { classify } = require('./petIntent');
 const { probe } = require('./petProbe');
+const { startDrag, clampToWorkArea } = require('./drag');
 
 const SKIN_DIR = path.join(__dirname, 'assets', 'skin');
 
@@ -273,15 +274,27 @@ function registerIpc(ctx) {
     if (!petWin) return;
     const c = screen.getCursorScreenPoint();
     const b = petWin.getBounds();
-    ctx.dragState = { cx: c.x, cy: c.y, wx: b.x, wy: b.y };
+    ctx.dragState = startDrag(b, c);
+    ctx.dragState.at = Date.now();
+    // 按下就切到 60fps 的拖动循环，别等主循环那 100ms 采样
+    if (ctx.startDragLoop) ctx.startDragLoop();
   });
 
   ipcMain.on('drag:end', () => {
     const data = ctx.data;
     const petWin = ctx.petWin;
     ctx.dragState = null;
+    if (ctx.stopDragLoop) ctx.stopDragLoop();
     if (petWin) {
-      const b = petWin.getBounds();
+      let b = petWin.getBounds();
+      // 松手时兜一下：别让她被拖到屏幕外面找不回来
+      let area = null;
+      try { area = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }).workArea; } catch (e) { area = null; }
+      const fixed = clampToWorkArea({ x: b.x, y: b.y }, area, b);
+      if (fixed && (fixed.x !== b.x || fixed.y !== b.y)) {
+        petWin.setPosition(fixed.x, fixed.y);
+        b = petWin.getBounds();
+      }
       data.settings.petX = b.x;
       data.settings.petY = b.y;
       saveData();
