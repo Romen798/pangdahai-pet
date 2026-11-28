@@ -17,10 +17,12 @@ const { readManifest } = require('./manifest');
 
 const HOST_VERSION = '1.0.0';
 // 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
-const SUPPORTED = ['say', 'activity'];
+const SUPPORTED = ['say', 'activity', 'commands'];
 const PLUGIN_LABEL_MAX = 40;       // 插件徽标文字比内核更紧
 const PLUGIN_TTL_MAX_MS = 5 * 60000; // 插件最多挂 5 分钟
 const RATE_PER_MIN = 60;           // 每个插件每分钟最多调用 60 次
+const COMMANDS_MAX = 6;            // 一个插件最多 6 个按钮
+const CMD_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 function text(v, max) {
   return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
@@ -78,7 +80,7 @@ class PluginHost {
       return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
     }
 
-    const rec = { manifest: m, dir, status: 'loading', error: '', api: null };
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [] };
     this.plugins.set(m.id, rec);
 
     let entry;
@@ -99,7 +101,7 @@ class PluginHost {
     }
 
     try {
-      rec.api = activate(this._ctx(m)) || null;
+      rec.api = activate(this._ctx(m, rec)) || null;
       rec.status = 'active';
       this.log('plugin 已加载 ' + m.id + '@' + m.version);
       return { ok: true, id: m.id, manifest: m, warnings: r.warnings };
@@ -134,8 +136,24 @@ class PluginHost {
     return Array.from(this.plugins.values()).map((p) => ({
       id: p.manifest.id, name: p.manifest.name, version: p.manifest.version,
       description: p.manifest.description, permissions: p.manifest.permissions.slice(),
-      status: p.status, error: p.error
+      status: p.status, error: p.error,
+      commands: p.commands.map((c) => ({ id: c.id, label: c.label }))
     }));
+  }
+
+  /** 执行插件注册的某个按钮。找不到/抛错都返回人话，不炸面板 */
+  invoke(id, cmdId) {
+    const rec = this.plugins.get(id);
+    if (!rec) return { ok: false, error: '没有这个插件' };
+    const cmd = rec.commands.find((c) => c.id === String(cmdId));
+    if (!cmd) return { ok: false, error: '这个插件没有这个按钮' };
+    try {
+      const r = cmd.fn();
+      return { ok: true, result: r === undefined ? null : r };
+    } catch (e) {
+      this.log('plugin ' + id + ' 命令 ' + cmdId + ' 抛错：' + e.message);
+      return { ok: false, error: e.message };
+    }
   }
 
   /* ---------------- 以下都是宿主内部 ---------------- */
@@ -150,7 +168,7 @@ class PluginHost {
     return false;
   }
 
-  _ctx(m) {
+  _ctx(m, rec) {
     const id = m.id;
     const has = (p) => m.permissions.indexOf(p) >= 0;
     const ctx = {
@@ -169,6 +187,19 @@ class PluginHost {
     }
     if (has('say')) {
       ctx.say = (t, ms) => this._say(id, t, ms);
+    }
+    if (has('commands')) {
+      // 插件注册按钮：面板点一下，宿主替它调 fn。id 只允许小写+短横线
+      ctx.commands = {
+        register: (cmdId, label, fn) => {
+          const cid = String(cmdId || '').trim();
+          const text = String(label || '').trim().slice(0, 12);
+          if (!CMD_ID_RE.test(cid) || !text || typeof fn !== 'function') return false;
+          if (rec.commands.length >= COMMANDS_MAX) return false;
+          rec.commands.push({ id: cid, label: text, fn });
+          return true;
+        }
+      };
     }
     return ctx;
   }
