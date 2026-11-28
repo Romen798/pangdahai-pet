@@ -97,6 +97,16 @@
   .pluginName { font-size: 12px; color: var(--text); }
   .pluginTag { flex: 1 1 100%; font-size: 10px; color: var(--muted); }
   .pluginRow .actChip { cursor: pointer; }
+  .pluginSet { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); }
+  .pluginSet input {
+    width: 44px; padding: 1px 4px; font-size: 11px;
+    color: var(--text); background: rgba(255,255,255,.06);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  .pluginBars { flex: 1 1 100%; display: flex; align-items: flex-end; gap: 4px; min-height: 34px; margin-top: 2px; }
+  .pluginBarCol { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+  .pluginBar { width: 60%; min-height: 2px; background: linear-gradient(180deg, rgba(90,170,255,.9), rgba(60,120,220,.55)); border-radius: 3px 3px 0 0; }
+  .pluginBarCol span { font-size: 9px; color: var(--muted); margin-top: 2px; }
 
   /* 表单 */
   .card {

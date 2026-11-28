@@ -50,7 +50,7 @@ check('合法清单通过，字段被收窄成白名单', () => {
   assert.strictEqual(r.manifest.id, 'focus-timer');
   assert.deepStrictEqual(r.manifest.permissions, ['say', 'timer', 'activity']);
   assert.deepStrictEqual(Object.keys(r.manifest).sort(),
-    ['author', 'description', 'entry', 'host', 'id', 'name', 'panelCard', 'permissions', 'version']);
+    ['author', 'description', 'entry', 'host', 'id', 'name', 'panelCard', 'permissions', 'settings', 'version']);
 });
 
 check('缺什么报什么，一次列全而不是只报第一个', () => {
@@ -168,18 +168,21 @@ const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-host-'));
 let clock = 1000000;
 const pushed = [];
 const said = [];
-function newHost(store) {
+function newHost(store, cfgStore) {
   const engine = new PetEngine({ now: () => clock });
   const box = store || {};
+  const cfg = cfgStore || {};
   const host = new PluginHost({
     pushPetState: (r, o) => pushed.push({ r, o }),
     petSay: (l) => said.push(l),
     now: () => clock,
     storeGet: (id) => box[id] || {},
-    storeSet: (id, obj) => { box[id] = obj; }
+    storeSet: (id, obj) => { box[id] = obj; },
+    settingsGet: (id) => cfg[id] || {},
+    settingsSet: (id, obj) => { cfg[id] = obj; }
   });
   host.bind(engine);
-  return { host, engine, box };
+  return { host, engine, box, cfg };
 }
 function write(dirName, manifest, code) {
   const dir = path.join(tmp2, dirName);
@@ -384,19 +387,87 @@ check('storage：没申请就没有这个抽屉', () => {
   assert.strictEqual(global.__ctx.storage, undefined);
 });
 
-check('番茄钟插件：清单合法，挂五个按钮，能存计时', () => {
+check('settings：清单声明两个数，面板拿到默认值，改完 clamp 并存盘', () => {
+  const dir = write('cfg', good({
+    id: 'cfg',
+    permissions: ['settings'],
+    settings: [
+      { key: 'a', label: '甲', min: 1, max: 10, default: 3 },
+      { key: 'b', label: '乙', min: 0, max: 100, default: 50 }
+    ]
+  }), 'exports.activate = (ctx) => { global.__cfgctx = ctx; };');
+  const cfg = {};
+  const { host } = newHost(null, cfg);
+  assert.strictEqual(host.load(dir).ok, true);
+  const p = host.list()[0];
+  assert.deepStrictEqual(p.settings, [
+    { key: 'a', label: '甲', min: 1, max: 10, value: 3 },
+    { key: 'b', label: '乙', min: 0, max: 100, value: 50 }
+  ]);
+  assert.strictEqual(global.__cfgctx.settings.get('a'), 3);
+  assert.deepStrictEqual(host.setSetting('cfg', 'a', '99'), { ok: true, value: 10 }, '超过上限就 clamp');
+  assert.deepStrictEqual(cfg.cfg, { a: 10, b: 50 });
+  assert.strictEqual(host.setSetting('cfg', 'a', 'abc').ok, false);
+  assert.strictEqual(host.setSetting('cfg', 'nope', 1).ok, false);
+  assert.strictEqual(global.__cfgctx.settings.get('a'), 10, '插件立刻读得到新值');
+});
+
+check('settings：清单写了设置但没申请 settings 能力 → 装不上', () => {
+  const dir = write('cfgno', good({ id: 'cfgno', permissions: ['say'], settings: [{ key: 'a', label: '甲', min: 0, max: 5, default: 1 }] }), 'exports.activate = () => {};');
+  const { host } = newHost();
+  const r = host.load(dir);
+  assert.strictEqual(r.ok, false);
+  assert.ok(r.errors[0].indexOf('settings') >= 0, r.errors[0]);
+});
+
+check('bars：面板柱图最多 14 根，坏数据丢掉', () => {
+  const dir = write('bars', good({ id: 'bars', permissions: ['say'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.panel.bars([{ label: "一", value: 2 }, { label: "", value: 3 }, null, { label: "二", value: -1 }]);' +
+    '  ctx.panel.bars(Array.from({ length: 20 }, (_, i) => ({ label: "d" + i, value: i })));' +
+    '};');
+  const { host } = newHost();
+  host.load(dir);
+  const bars = host.list()[0].bars;
+  assert.strictEqual(bars.length, 14, '最多 14 根');
+  assert.deepStrictEqual(bars[0], { label: 'd0', value: 0 });
+});
+
+check('settings 字段校验：坏 key、重复、min>max、default 越界都拦下', () => {
+  const bad = [
+    [{ key: 'Bad Key', label: '甲', min: 1, max: 5, default: 1 }],
+    [{ key: 'a', label: '甲', min: 1, max: 5, default: 1 }, { key: 'a', label: '乙', min: 1, max: 5, default: 1 }],
+    [{ key: 'a', label: '甲', min: 9, max: 5, default: 6 }],
+    [{ key: 'a', label: '甲', min: 1, max: 5, default: 99 }]
+  ];
+  for (const s of bad) {
+    const r = mod.validate(good({ settings: s }), { hostVersion: '1.0.0' });
+    assert.strictEqual(r.ok, false, JSON.stringify(s));
+  }
+});
+check('番茄钟 1.2：两个设置项、三个按钮、能存计时、能画柱图', () => {
   const dir = path.join(ROOT, 'plugins', 'focus-timer');
   const r = mod.readManifest(dir, { hostVersion: '1.0.0' });
   assert.strictEqual(r.ok, true, r.errors.join(';'));
-  assert.deepStrictEqual(r.manifest.permissions, ['activity', 'say', 'commands', 'storage']);
+  assert.deepStrictEqual(r.manifest.permissions, ['activity', 'say', 'commands', 'storage', 'settings']);
   const box = {};
-  const { host } = newHost(box);
+  const cfg = {};
+  const { host, engine } = newHost(box, cfg);
   const l = host.load(dir);
   assert.strictEqual(l.ok, true, l.errors && l.errors.join(';'));
-  assert.deepStrictEqual(host.list()[0].commands.map((c) => c.id), ['start25', 'start15', 'start45', 'stop', 'skip']);
-  assert.deepStrictEqual(host.invoke('focus-timer', 'start15'), { ok: true, result: '开始专注 15 分钟' });
+  const p = host.list()[0];
+  assert.deepStrictEqual(p.commands.map((c) => c.id), ['start', 'stop', 'skip']);
+  assert.deepStrictEqual(p.settings, [
+    { key: 'focusMin', label: '专注分钟', min: 1, max: 120, value: 25 },
+    { key: 'breakMin', label: '休息分钟', min: 1, max: 60, value: 5 }
+  ]);
+  assert.deepStrictEqual(p.bars, [{ label: new Date().toISOString().slice(5, 10), value: 0 }], '没做过也画一根 0');
+
+  assert.deepStrictEqual(host.setSetting('focus-timer', 'focusMin', 45), { ok: true, value: 45 });
+  assert.deepStrictEqual(host.invoke('focus-timer', 'start'), { ok: true, result: '开始专注 45 分钟' });
+  assert.strictEqual(engine.activity.label, '专注 45:00');
   assert.ok(box['focus-timer'] && box['focus-timer'].session, '计时立刻落盘');
-  assert.strictEqual(box['focus-timer'].session.v, 1);
+  assert.strictEqual(box['focus-timer'].session.duration, 45 * 60000);
   host.unload('focus-timer');   // 插件开的是真 interval，用完必须关掉
 });
 

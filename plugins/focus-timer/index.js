@@ -1,22 +1,21 @@
 /*
- * 番茄钟 1.1：25 分钟专注 + 5 分钟休息，头顶徽标显示倒计时。
+ * 番茄钟 1.2：专注 + 休息，时长由用户在面板里填，头顶徽标显示倒计时。
  *
- * 插件申请 activity / say / commands / storage 四项：
- *   - activity 写徽标倒计时（每 10 秒刷一次，避免撞上每分钟 60 次的限流）
- *   - say 在切换阶段时提醒一句（安静模式下会被宿主吞掉）
- *   - commands 在面板「插件」卡里挂按钮：25 / 15 / 45 分钟、停止、跳过
- *   - storage 存「正在跑的计时」和「今天做了几个」，重启后接着倒计时
- *
- * 不碰表情：插件没有资格让鲸鱼换脸。
+ * 插件申请 activity / say / commands / storage / settings 五项：
+ *   - settings：面板自动画两个数字框（专注分钟、休息分钟），宿主 clamp 后存
+ *   - activity：徽标倒计时（每 10 秒刷一次，避开每分钟 60 次的限流）
+ *   - say：阶段切换提醒（安静模式下会被宿主吞掉）
+ *   - commands：开始 / 停止 / 跳过
+ *   - storage：正在跑的计时、今日番茄数、近 14 天历史
+ *   - panel.bars：面板插件卡里的近 7 天小柱图
  */
 'use strict';
 
-const FOCUS_MS = 25 * 60 * 1000;
-const BREAK_MS = 5 * 60 * 1000;
 const BADGE_EVERY_MS = 10000;   // 10 秒一次 → 每分钟 6 次，远低于限流
 const TTL_MS = 15000;           // 超过 15 秒没续期就自动消失
 const SAVE_EVERY_MS = 60000;    // 计时存盘：一分钟一次，别每 10 秒刷一遍磁盘
-const FOCUS_PRESETS = [25, 15, 45];
+const HISTORY_MAX = 14;         // 留两周，面板只画最近 7 天
+const BARS_DAYS = 7;
 
 const mmss = (ms) => {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -25,48 +24,70 @@ const mmss = (ms) => {
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
 };
 
-const dayKey = (t) => {
+const dateKey = (t) => {
   const d = new Date(t);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
 
 /**
  * 会话逻辑抽出来，方便用假时钟测：不直接依赖 Date.now / setInterval。
- * @param {object} deps {activity, say, now, setInterval, clearInterval, storage}
+ * @param {object} deps {activity, panel, say, now, setInterval, clearInterval, storage, config}
  */
 function createSession(deps) {
   const now = deps.now || (() => Date.now());
   const setTimer = deps.setInterval || ((fn, ms) => setInterval(fn, ms));
   const clearTimer = deps.clearInterval || ((id) => clearInterval(id));
   const store = deps.storage || { get: () => null, set: () => false };
+  const cfg = deps.config || (() => ({ focusMin: 25, breakMin: 5 }));
+  const panel = deps.panel || { bars: () => false };
 
   const s = {
     phase: null,          // null | 'focus' | 'break'
     startedAt: 0,
     duration: 0,
-    focusMs: deps.focusMs || FOCUS_MS,
     lastBadgeAt: 0,
     lastSaveAt: 0,
     timer: null,
     today: '',
     doneToday: 0,
+    history: [],
     greeted: ''
   };
 
   function loadStats() {
     const raw = store.get('stats', null);
     const t = now();
-    s.today = dayKey(t);
-    if (raw && raw.date === s.today && Number.isFinite(raw.count)) s.doneToday = Math.max(0, Math.floor(raw.count));
-    else { s.doneToday = 0; store.set('stats', { date: s.today, count: 0 }); }
+    s.today = dateKey(t);
+    s.history = (raw && Array.isArray(raw.history)) ? raw.history.filter((h) => h && typeof h.date === 'string' && Number.isFinite(h.count)).map((h) => ({ date: h.date, count: h.count })).slice(-HISTORY_MAX) : [];
+    const hit = s.history.find((h) => h.date === s.today);
+    s.doneToday = hit ? hit.count : 0;
+    if (!hit) { s.history.push({ date: s.today, count: 0 }); s.history = s.history.slice(-HISTORY_MAX); }
+    paintBars();
   }
-  loadStats();
+
+  function saveStats() {
+    store.set('stats', { date: s.today, count: s.doneToday, history: s.history });
+  }
+
+  function paintBars() {
+    const last = s.history.slice(-BARS_DAYS);
+    panel.bars(last.map((h) => ({ label: h.date.slice(5), value: h.count })));
+  }
 
   function addDone() {
-    const today = dayKey(now());
-    if (today !== s.today) { s.today = today; s.doneToday = 0; }
+    const today = dateKey(now());
+    if (today !== s.today) {
+      s.today = today;
+      s.doneToday = 0;
+      s.history.push({ date: today, count: 0 });
+      s.history = s.history.slice(-HISTORY_MAX);
+    }
     s.doneToday += 1;
-    store.set('stats', { date: s.today, count: s.doneToday });
+    const hit = s.history.find((h) => h.date === s.today);
+    if (hit) hit.count = s.doneToday;
+    else { s.history.push({ date: s.today, count: s.doneToday }); s.history = s.history.slice(-HISTORY_MAX); }
+    saveStats();
+    paintBars();
   }
 
   function saveSession() {
@@ -74,7 +95,7 @@ function createSession(deps) {
     s.lastSaveAt = now();
     store.set('session', {
       v: 1, phase: s.phase, startedAt: s.startedAt,
-      duration: s.duration, focusMs: s.focusMs
+      duration: s.duration, focusMin: cfg().focusMin
     });
   }
 
@@ -93,9 +114,10 @@ function createSession(deps) {
 
   // 进入某一段；startedAt 显式传入时用于「重启后接着走」
   function enter(phase, startedAt) {
+    const c = cfg();
     s.phase = phase;
     s.startedAt = Number.isFinite(startedAt) ? startedAt : now();
-    s.duration = phase === 'focus' ? s.focusMs : deps.breakMs;
+    s.duration = (phase === 'focus' ? c.focusMin : c.breakMin) * 60000;
     publish(true);
     saveSession();
     if (!s.timer) s.timer = setTimer(() => tick(), 1000);
@@ -111,7 +133,7 @@ function createSession(deps) {
 
   function completeFocus() {
     addDone();
-    deps.say('🍅 第 ' + s.doneToday + ' 个专注完成，休息 5 分钟。', 8000);
+    deps.say('🍅 第 ' + s.doneToday + ' 个专注完成，休息 ' + cfg().breakMin + ' 分钟。', 8000);
     enter('break');
   }
 
@@ -127,11 +149,9 @@ function createSession(deps) {
     if (t - s.lastSaveAt >= SAVE_EVERY_MS) saveSession();
   }
 
-  function start(minutes) {
-    const m = Number(minutes);
-    if (FOCUS_PRESETS.indexOf(m) >= 0) s.focusMs = m * 60 * 1000;
+  function start() {
     enter('focus');
-    return '开始专注 ' + Math.round(s.focusMs / 60000) + ' 分钟';
+    return '开始专注 ' + cfg().focusMin + ' 分钟';
   }
 
   function stop() {
@@ -160,7 +180,6 @@ function createSession(deps) {
     let startedAt = Number(raw.startedAt);
     let duration = Number(raw.duration);
     if (!Number.isFinite(startedAt) || !Number.isFinite(duration) || duration <= 0) return '';
-    if (Number.isFinite(Number(raw.focusMs))) s.focusMs = Number(raw.focusMs);
 
     const t = now();
     let done = 0;
@@ -170,7 +189,7 @@ function createSession(deps) {
         addDone();
         done += 1;
         phase = 'break';
-        duration = deps.breakMs;
+        duration = cfg().breakMin * 60000;
       } else {
         phase = null;
         break;
@@ -189,35 +208,38 @@ function createSession(deps) {
     return (phase === 'focus' ? '接着倒计时，还剩 ' : '休息还剩 ') + mmss(left) + '。';
   }
 
+  loadStats();
+
   return {
     start, stop, skip, tick, resume,
     get phase() { return s.phase; },
-    get doneToday() { return s.doneToday; }
+    get doneToday() { return s.doneToday; },
+    get history() { return s.history.slice(); }
   };
 }
 
 exports._createSession = createSession;
-exports.FOCUS_PRESETS = FOCUS_PRESETS;
 
 exports.activate = function (ctx) {
+  const num = (key, fallback) => {
+    const v = Number(ctx.settings.get(key, fallback));
+    return Number.isFinite(v) && v > 0 ? Math.round(v) : fallback;
+  };
   const session = createSession({
-    focusMs: FOCUS_MS,
-    breakMs: BREAK_MS,
     activity: ctx.activity,
+    panel: ctx.panel,
     say: (text, ms) => ctx.say(text, ms),
-    storage: ctx.storage
+    storage: ctx.storage,
+    config: () => ({ focusMin: num('focusMin', 25), breakMin: num('breakMin', 5) })
   });
 
-  const preset = (m) => () => session.start(m);
-  ctx.commands.register('start25', '专注 25', preset(25));
-  ctx.commands.register('start15', '专注 15', preset(15));
-  ctx.commands.register('start45', '专注 45', preset(45));
+  ctx.commands.register('start', '开始专注', () => session.start());
   ctx.commands.register('stop', '停止', () => session.stop());
   ctx.commands.register('skip', '跳过', () => session.skip());
 
   const resumed = session.resume();
   if (resumed) ctx.say(resumed, 5000);
-  else ctx.say('番茄钟在面板里等着，点「专注 25」。', 4000);
+  else ctx.say('番茄钟在面板里等着，' + num('focusMin', 25) + ' 分钟一段。', 4000);
 
   return {
     deactivate() { session.stop(); }
