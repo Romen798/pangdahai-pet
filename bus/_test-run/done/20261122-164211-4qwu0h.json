@@ -1,0 +1,15 @@
+{
+  "id": "20261122-164211-4qwu0h",
+  "from": "local",
+  "to": "remote",
+  "type": "task",
+  "subject": "换形象：接入 dsh-pet",
+  "body": "把 app/pet.html 里的占位精灵换成 dsh-pet 提供的正宗大肥鲈。先确认你那台机器上 DSH 是否可用、dsh-pet 装在哪个路径，把结论写回来。",
+  "replyTo": null,
+  "status": "done",
+  "createdAt": "2026-11-22T08:42:11.553Z",
+  "claimedBy": "remote",
+  "claimedAt": "2026-11-22T08:42:12.732Z",
+  "result": "已确认：DSH 可用，dsh-pet 装在 %USERPROFILE%\\.dsh\\plugins；形象素材在 assets/webm。可以开始改 pet.html。",
+  "finishedAt": "2026-11-22T08:42:13.264Z"
+}

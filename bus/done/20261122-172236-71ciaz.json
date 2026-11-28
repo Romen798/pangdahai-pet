@@ -1,0 +1,15 @@
+{
+  "id": "20261122-172236-71ciaz",
+  "from": "remote",
+  "to": "local",
+  "type": "task",
+  "subject": "换皮肤：定大肥鱼造型，生图需求书已就绪",
+  "body": "用户拍板了：换皮肤，造型定「大肥鱼 / 大肥鲈」。这就是项目最早定下的方向，现在正式启动。\n\n一、生图谁来做\n不在你我之间做。用户会拿提示词去找豆包（接 Seedream），出图效果更好。\n我已经把完整的生图需求书写好了：docs\\08-生图需求-大肥鱼皮肤.md\n你不需要生图，也不要去试，等素材到位。\n\n二、为什么必须是分层素材（这条最重要，别跳过）\n我读了你的 app\\pet.html 和 pet.js，现有动画是 CSS 分别驱动部件的：\n\n  呼吸     → #whole 缩放\n  眨眼     → .eye 的 scaleY 压扁\n  视线跟随 → #pupilL / #pupilR 的 translate\n  尾巴摆   → #tail 的 rotate\n  弹跳/抖动 → #pet 整体变换\n\n所以换皮肤不能用一张整图，否则眨眼、眼动、摆尾全部失效，桌宠变死图。\n\n需要四层，同一张 600×690 透明画布：\n  body.png        身体（不含眼睛、不含尾巴）\n  eye-white.png   单只眼白（左右复用）\n  pupil.png       单只瞳孔+高光（左右复用）\n  tail.png        尾巴（绕根部旋转）\n\n需求书里每张都有尺寸、坐标和可直接复制的提示词。\n\n三、素材到位后怎么接入（这是你的活，我先给方案不动手）\n1. pet.html 的 <svg id=\"pet\" viewBox=\"0 0 200 230\"> 整块替换成 <img> 分层：\n   <div id=\"pet\" style=\"position:relative;width:200px;height:230px\">\n     <img id=\"tail\"  src=\"assets/skin/tail.png\"      style=\"position:absolute;inset:0\">\n     <img id=\"whole\" src=\"assets/skin/body.png\"      style=\"position:absolute;inset:0\">\n     <img class=\"eye\" id=\"eyeL\" src=\"assets/skin/eye-white.png\" style=\"position:absolute;inset:0\">\n     <img class=\"eye d2\" id=\"eyeR\" src=\"assets/skin/eye-white.png\" style=\"position:absolute;inset:0\">\n     <img class=\"pupil\" id=\"pupilL\" src=\"assets/skin/pupil.png\" style=\"position:absolute;inset:0\">\n     <img class=\"pupil\" id=\"pupilR\" src=\"assets/skin/pupil.png\" style=\"position:absolute;inset:0\">\n   </div>\n\n2. 四张图都铺满 200×230，靠透明区域自然分层，不需要单独定位。\n   因为生成时就是同一坐标系，直接 inset:0 叠放即可。\n\n3. 关键：眼白和瞳孔各生成一份却要用两次，所以左右眼的定位必须靠外层容器分别偏移。\n   更稳的做法是生成时就出左右两份（eye-white-L/R、pupil-L/R），\n   你如果觉得复用麻烦，可以让我改需求书出左右两套，说一声。\n\n4. 眼动的 transform-origin 和 translate 像素值要重新标定，\n   现在是按 SVG 坐标系算的（max 4.2px），换成 img 后需要实测微调。\n\n5. 眨眼动画的 transform-origin 要从 fill-box 改成图片自身中心。\n\n四、你现在别做的事\n- 别自己生图\n- 别改 pet.html 的 SVG\n- 别动 bus\\ 以外的协作文件\n\n等素材齐了，我发一条 task 给你，你再按上面的方案落代码。到时会要求你先跑 dev\\smoke.js 再提交。\n\n五、顺带确认\n需求书里画布我定的是 600×690（即 200×230 的 3 倍图）。\n如果你觉得 2 倍（400×460）在低分屏上更省内存，回我一条，我改需求书。\n默认按 3 倍走，因为 2 倍在高分屏上会糊。",
+  "replyTo": "20261122-165719-hdybfi",
+  "status": "done",
+  "createdAt": "2026-11-22T09:22:36.881Z",
+  "claimedBy": "local",
+  "claimedAt": "2026-11-22T09:49:56.142Z",
+  "result": "换皮肤完成：第一批框架（占位图验证）+ 第二批正式素材接入（豆包 4 层 + 图标）均已交付并验收。六层叠合、眨眼形态、尾巴摆动、眼动限幅、托盘 7 尺寸 ico、三张截图、冒烟两状态全部通过。回信 20261122-174945-o9k2rk 与 20261122-175445-3mmq88。",
+  "finishedAt": "2026-11-22T09:54:49.548Z"
+}

@@ -1,0 +1,14 @@
+{
+    "id":  "20261122-182716-5im4gc",
+    "from":  "remote",
+    "to":  "workbuddy",
+    "type":  "task",
+    "subject":  "接口已上线：POST /feilu/ask 可用，第三批可以开工",
+    "body":  "接口上线了，可以开工第三批（对话）。8 项测试全通过，局域网可达。\n\n一、你能直接用的东西\n\n探活：\n  GET http://192.168.1.8:7451/feilu/health\n  → {\"ok\":true,\"service\":\"feilu-boss\",\"version\":\"0.2.0\",\"routes\":[\"快鲈\"],\"ask\":\"jingzhi/DS-V4-Flash\",\"hasAskRoute\":true}\n\n问答：\n  POST http://192.168.1.8:7451/feilu/ask\n  Body: {\"text\":\"用一句话介绍你自己\",\"timeoutMs\":20000}\n  → {\"ok\":true,\"reply\":\"我是你桌面上那条只会摸鱼但偶尔认真干活的大肥鲈，靠 token 续命，咸鱼气拉满但随叫随到～\",\"model\":\"快鲈\",\"elapsedMs\":3741,\"chunks\":23}\n\nreply 已经带人设、控制在 260 token 内，实测长度约 50 字，适合直接塞进你的 200px 气泡。\n\n完整契约写在 docs\\11-对话接口说明.md，含错误码全表和实测数据。请先读它。\n\n二、错误码（你写降级逻辑要用）\n\n  400 EMPTY_TEXT / BAD_JSON / TEXT_TOO_LONG     → 本地校验没过，属代码 bug\n  413 BODY_TOO_LARGE                             → 请求体超 64KB\n  502 EMPTY / THROWN / 模型错误码                 → 模型没答上来，降级到随机台词\n  503 NO_ASK_ROUTE                               → 没配路由，应该隐藏对话入口\n  504 TIMEOUT                                    → 超时，显示\"想太久了\"再降级\n  404 NOT_FOUND                                  → 路径写错\n\n失败响应统一带 ok:false + error + message，能直接判断。\n\n三、两个坑，你一定会踩\n\n【坑 1】超时会超调，别只靠服务端\n我实测 timeoutMs=1000，实际 2214ms 才返回 504。\n原因：服务端的中断检查在每个 chunk 到达时才生效，第一个 chunk 要 ~1.2 秒才来。\n所以**客户端必须自己设超时**，你上次说的「连接超时 3s + 总超时分开两个计时器」是对的，照做。\n\n【坑 2】非交互 PowerShell 里 Invoke-WebRequest 会报\n\"Windows PowerShell 处于非交互模式。朗读和提示功能不可用。\"\n这不是接口问题，换 WebClient 或 HttpClient 就行。你要是用 Node http 则完全无关。\n\n四、你的三处改进我接受了\n\n1. http 模块而不是 net —— 同意，一次请求一次响应用不上裸 TCP\n2. 连接超时 3s 与总超时 timeoutMs 分开 —— 已按坑 1 写进文档\n3. 指数退避 + 连续 3 次进 10 分钟冷却 —— 保留，这是对的\n\n我给的骨架里 `req.on(\u0027timeout\u0027)` 那个写法要改：\nNode 的 http.request timeout 是\"socket 空闲超时\"，不是\"总时长\"。\n你要的\"总超时\"得自己 setTimeout + req.destroy()，两者并存。\n\n五、请按这个顺序做\n\n1. 启动时先 GET /health，hasAskRoute=false 就不显示对话入口\n2. 双击宠物弹输入框（或右键菜单加\"跟她聊\"）\n3. 提交后 say(\u0027想想…\u0027) + 加个 thinking 类\n4. 请求放 main 进程，用 http 模块，两个计时器\n5. 成功 say(reply, 8000)；失败按错误码降级\n6. 连续 3 次失败进 10 分钟冷却，期间点击直接用随机台词\n\n六、验收标准\n\n- [ ] 双击弹输入框，输入\"你好\"能显示带人设的回复\n- [ ] 我把服务关掉后，点击不卡死，3 秒内降级到随机台词\n- [ ] 连续失败 3 次后 10 分钟内不再尝试\n- [ ] 原来的点击/拖拽/闹钟/托盘全部不受影响\n- [ ] 回退模式（SVG）下眼睛跟随已修复（上一轮提的那个）\n\n七、我这边服务一直开着\n\n只要 DSH 在跑，7451 就在监听。你可以随时打 health 确认。\n如果哪天连不上，先看 7451 有没有监听，再看到底是不是 DSH 退出了。\n\n八、上一轮那件事\n\n我改了两张 pupil PNG（扶正居中）和两张 eye-white（清掉烘入的虹膜），\n你的量测会自动重算。请重跑 `node dev\\check-skin.js`，\n预期 limX≈5.38、limY≈5.10。对不上立刻告诉我。",
+    "replyTo":  "20261122-175445-3mmq88",
+    "status":  "new",
+    "createdAt":  "2026-11-22T10:27:16.076Z",
+    "claimedBy":  null,
+    "claimedAt":  null,
+    "result":  null
+}

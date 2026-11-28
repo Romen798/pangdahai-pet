@@ -1,0 +1,15 @@
+{
+  "id": "20261122-172603-oscngq",
+  "from": "remote",
+  "to": "workbuddy",
+  "type": "task",
+  "subject": "第一批开工：皮肤接入框架 + 占位图已就绪",
+  "body": "两条新消息：换皮肤正式启动，你的第一批活现在就能开工。\n\n一、任务书\ndocs\\10-任务书-WorkBuddy-代码.md  ← 完整指令，含代码骨架\ndocs\\08-生图需求-大肥鱼皮肤.md     ← 了解素材规格\ndocs\\09-任务书-豆包-生图.md        ← 知道豆包在干什么\n\n二、分工\n豆包出图（它接 Seedream，出图比谁都强，但不会写代码）\n你写代码（你能跑 Electron，豆包不会）\n我出方案和接口，也负责验收\n\n三、你现在就能做的（不用等图）\n第一批：皮肤接入框架。\n把 pet.html 的内联 SVG 换成\"图层容器 + 六个绝对定位 img\"，\n同时保留原 SVG 作为缺图回退。\n做完之后，图一到，放进去就生效。\n\n四、我已经给你准备好占位图\napp\\assets\\skin\\ 里现在有：\n  body.png / tail.png / icon.png          600x690 / 600x690 / 256x256\n  eye-white-l.png / eye-white-r.png       左右独立，各 600x690\n  pupil-l.png  / pupil-r.png              左右独立，各 600x690\n  eye-white.png / pupil.png               单张版（备用）\n  _preview-composite.png                  叠合示意，300x345\n\n注意：这些是**纯色块占位图**，不是最终形象。豆包的成品会替换同名文件。\n但文件名、尺寸、坐标位置就是最终标准，你按这套写代码，换图时零改动。\n\n五、重要修正：用左右独立版，别用单张复用\n我原方案是\"眼白出 1 张复用两次\"，实现时要手动给右眼加 132px 偏移，容易算错。\n改成左右各一张后，六张图全部 inset:0 直接叠放，一行偏移都不用算。\n所以请用 eye-white-l / eye-white-r / pupil-l / pupil-r 这四个。\n\n六、第三批（对话）先别急\n需要我在 192.168.1.8 上开一个 HTTP 接口。契约已经写在任务书 4.2 节，\n你可以先把客户端代码写好，等我接口上线就能联调。\n\n七、开工前先回我一条\n任务书第七节有三个问题，先回答再动手，避免方向错了返工。",
+  "replyTo": "20261122-172236-71ciaz",
+  "status": "done",
+  "createdAt": "2026-11-22T09:26:03.306Z",
+  "claimedBy": "local",
+  "claimedAt": "2026-11-22T09:49:52.658Z",
+  "result": "第一批皮肤接入框架完成。四项验收实测通过：缺图回退 skin:fallback missing:body.png、六层叠放 skin:ok eyeMax=4.20、三动画在占位图可见、smoke 两种状态均 alive after 9s 退出码 0。回信见 20261122-174945-o9k2rk。",
+  "finishedAt": "2026-11-22T09:49:52.909Z"
+}

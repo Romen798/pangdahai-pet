@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none; }
+  html, body { height:100%; }
+  body {
+    background: radial-gradient(circle at 50% 38%, #221615 0%, #0a0b0c 62%);
+    color: #fff;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    overflow: hidden;
+    cursor: default;
+  }
+  #time {
+    font-family: ui-monospace, Consolas, "Roboto Mono", monospace;
+    font-size: clamp(80px, 17vw, 190px);
+    font-weight: 500;
+    letter-spacing: -.035em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    animation: pulse 1.9s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.5 } }
+  #label {
+    margin-top: 26px;
+    font-size: clamp(16px, 1.7vw, 26px);
+    color: #d8a99f;
+    letter-spacing: .02em;
+  }
+  .btns { display: flex; gap: 16px; margin-top: 60px; }
+  button {
+    padding: 18px 40px;
+    min-width: 168px;
+    font-size: 17px;
+    font-family: inherit;
+    color: #f1ece7;
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 14px;
+    cursor: pointer;
+    transition: .15s;
+  }
+  button:hover { background: rgba(255,255,255,.12); }
+  button.stop {
+    background: #e0563f;
+    border-color: #e0563f;
+    color: #fff;
+    font-weight: 500;
+  }
+  button.stop:hover { background: #ef6a52; }
+  .hint {
+    position: fixed; bottom: 26px;
+    font-size: 12.5px; color: #5d646c;
+  }
+</style>
+</head>
+<body>
+  <div id="time">07:00</div>
+  <div id="label">闹钟</div>
+  <div class="btns">
+    <button id="btnSnooze">贪睡 5 分钟</button>
+    <button class="stop" id="btnStop">关闭</button>
+  </div>
+  <div class="hint">Esc 关闭 · 两分钟后自动停止</div>
+
+<script src="sounds.js"></script>
+<script>
+  const timeEl = document.getElementById('time');
+  const labelEl = document.getElementById('label');
+  let currentId = null;
+
+  const pad = (n) => String(n).padStart(2, '0');
+
+  window.api.onAlarm((a) => {
+    currentId = a.id;
+    timeEl.textContent = pad(a.h) + ':' + pad(a.m);
+    labelEl.textContent = (a.isSnooze ? '贪睡结束 · ' : '') + (a.label || '闹钟');
+    if (!a.mute) {
+      try { window.SFX.start(a.sound); } catch (e) {}
+    }
+  });
+
+  document.getElementById('btnSnooze').addEventListener('click', () => {
+    window.SFX.stop();
+    if (currentId) window.api.snooze(currentId);
+    else window.api.dismiss();
+  });
+
+  document.getElementById('btnStop').addEventListener('click', () => {
+    window.SFX.stop();
+    window.api.dismiss();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      window.SFX.stop();
+      window.api.dismiss();
+    }
+  });
+
+  // 点击空白处不关闭，避免误触
+  window.addEventListener('beforeunload', () => window.SFX.stop());
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+- insert:
+    - id: feilu-boss
+      name: '@local/feilu-boss'
+      config:
+        persona: '你是「大肥鲈」，一只住在用户桌面上的 DeepSeek 小鱼宠物。说话简短、软萌、带一点点咸鱼气，偶尔吐槽 token 太贵。回答要直接有用，不要客套。'
+        maxTokens: 1200
+        routes:
+          - provider: jingzhi
+            model: DS-V4-Flash
+            label: 快鲈
+        # 桌宠通过局域网调用的单模型路由（比 routes 短，桌宠气泡放不下长回答）
+        ask:
+          provider: jingzhi
+          model: DS-V4-Flash
+          label: 快鲈
+          maxTokens: 260
+        http:
+          enabled: true
+          host: 0.0.0.0
+          port: 7451

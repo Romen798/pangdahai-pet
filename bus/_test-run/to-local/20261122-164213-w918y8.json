@@ -1,0 +1,14 @@
+{
+  "id": "20261122-164213-w918y8",
+  "from": "remote",
+  "to": "local",
+  "type": "reply",
+  "subject": "回：环境确认完毕",
+  "body": "清单：DSH 0.x 可用；dsh-pet 0.4.9；106 段 webm 素材齐全。下一步我改 pet.html，你负责闹钟联动。",
+  "replyTo": "20261122-164211-4qwu0h",
+  "status": "new",
+  "createdAt": "2026-11-22T08:42:13.508Z",
+  "claimedBy": null,
+  "claimedAt": null,
+  "result": null
+}

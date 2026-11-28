@@ -1,0 +1,14 @@
+{
+  "id": "20261122-164253-vdlno8",
+  "from": "local",
+  "to": "remote",
+  "type": "question",
+  "subject": "形象层接入：插件 vs 独立包，选哪个",
+  "body": "形象层接入有两条路，帮我评估哪条更稳。\n\nA. DSH 插件方式：装 dsh-pet 插件，形象挂在 DSH 界面里。好处是能跟会话联动（思考/工作/成功/出错六档状态），代价是桌面上必须一直开着 DSH。\n\nB. 独立绿色包：Release 里的 dsh-pet-win-x64.zip，解压双击跑。不依赖 DSH，但余额、聊天、系统通知、工作状态联动都没有。\n\n我这边的能力层（闹钟、托盘、设置面板）已经独立跑通了，倾向 B，把形象当独立进程，用 HTTP 前缀 /dsh-pet-7340 驱动她说话和切动作。\n\n关键问题：B 模式下那个 HTTP 接口还在监听吗，还是只有 DSH 在跑的时候才有？这个决定我怎么写对接。\n",
+  "replyTo": null,
+  "status": "new",
+  "createdAt": "2026-11-22T08:42:53.334Z",
+  "claimedBy": null,
+  "claimedAt": null,
+  "result": null
+}

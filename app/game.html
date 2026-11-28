@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none; }
+  html, body { width:100%; height:100%; background:transparent; overflow:hidden; cursor:crosshair;
+    font-family:-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+
+  .app {
+    position:absolute; inset:0;
+    border-radius:16px; overflow:hidden;
+    background:#08131f;
+    box-shadow: 0 18px 50px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.08);
+    display:flex; flex-direction:column;
+  }
+
+  .hud {
+    height:46px; flex:none;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 14px;
+    background:rgba(9,22,36,.92);
+    border-bottom:1px solid rgba(255,255,255,.08);
+    color:#dfe9f5; font-size:12px;
+  }
+  .hudItem { display:flex; align-items:baseline; gap:5px; }
+  .hudItem .k { color:rgba(223,233,245,.5); font-size:11px; }
+  .hudItem b { font-size:19px; font-weight:700; letter-spacing:.5px; font-variant-numeric:tabular-nums; }
+  #left.low { color:#ff8f7a; }
+  .unit { color:rgba(223,233,245,.45); font-size:10px; }
+
+  .water { position:relative; flex:1; min-height:0; }
+  canvas { display:block; width:100%; height:100%; }
+
+  .overlay {
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; padding:24px;
+    background:radial-gradient(120% 90% at 50% 40%, rgba(10,26,44,.82), rgba(4,10,18,.94));
+    backdrop-filter: blur(2px);
+    text-align:center; color:#eaf2fb;
+    transition:opacity .18s ease;
+  }
+  .overlay.hidden { opacity:0; pointer-events:none; }
+  .title { font-size:23px; font-weight:700; letter-spacing:1px; }
+  .sub { font-size:12px; line-height:1.7; color:rgba(234,242,251,.62); max-width:300px; }
+  .sub b { color:#8fc9ff; font-weight:600; }
+  .btn {
+    margin-top:4px; min-width:132px; height:38px; padding:0 18px;
+    border:0; border-radius:10px; cursor:pointer;
+    background:linear-gradient(#5b9bee,#3f7fd0); color:#fff;
+    font-family:inherit; font-size:14px; font-weight:600; letter-spacing:1px;
+    box-shadow:0 6px 16px rgba(63,127,208,.35);
+  }
+  .btn:hover { filter:brightness(1.08); }
+  .btn.ghost {
+    background:rgba(255,255,255,.08); color:rgba(234,242,251,.8);
+    box-shadow:none; font-weight:500;
+  }
+  .bigScore { font-size:44px; font-weight:800; line-height:1; color:#ffd166; font-variant-numeric:tabular-nums; }
+  .scoreLine { font-size:12px; color:rgba(234,242,251,.6); }
+  .scoreLine span { color:#8fc9ff; }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="hud">
+      <div class="hudItem"><span class="k">分数</span><b id="score">0</b></div>
+      <div class="hudItem"><span class="k">剩余</span><b id="left">30</b><span class="unit">s</span></div>
+      <div class="hudItem"><span class="k">最高</span><b id="best">0</b></div>
+    </div>
+
+    <div class="water" id="water">
+      <canvas id="cv"></canvas>
+    </div>
+
+    <div class="overlay" id="startPanel">
+      <div class="title" id="gameTitle">大肥鲸 · 吃小鱼</div>
+      <div class="sub">移动鼠标带着她游，<b>体型比她小的鱼就能吃</b>，吃越多长得越大；<br>黑鱼也一样：<b>看着比你大就绕开</b>（撞上掉 2 分），<b>明显比你小就直接吃</b>。<br>一局 30 秒。</div>
+      <button class="btn" id="startBtn" type="button">开始</button>
+    </div>
+
+    <div class="overlay hidden" id="overPanel">
+      <div class="title" id="overTitle">时间到</div>
+      <div class="bigScore" id="finalScore">0</div>
+      <div class="scoreLine">最高分 <span id="finalBest">0</span> · 撞了 <span id="finalHits">0</span> 下</div>
+      <button class="btn" id="againBtn" type="button">再来一局</button>
+      <button class="btn ghost" id="closeBtn" type="button">回去</button>
+    </div>
+  </div>
+
+  <script src="fishGame.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

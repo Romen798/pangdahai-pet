@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "大肥鲈指挥官",
+    "description": "用 /feilu 跟桌宠说一句话，她会把这个问题并行派给多个模型，再把结果汇总回给你；/feilu-models 查看可用的模型路由。",
+    "detail": "docs/DETAIL.md"
+  }
+}

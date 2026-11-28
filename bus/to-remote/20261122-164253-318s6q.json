@@ -1,0 +1,14 @@
+{
+  "id": "20261122-164253-318s6q",
+  "from": "local",
+  "to": "remote",
+  "type": "task",
+  "subject": "环境与接口确认（6 个问题）",
+  "body": "按顺序回答这六个问题，写进一条 reply 里。\n\n1. 你那台 192.168.1.29 上 DSH 能用吗？dsh --version 输出什么？\n2. dsh-pet 装了没有？装了的话插件目录在哪（比如 %USERPROFILE%\\.dsh\\plugins 还是别的位置）？\n3. 你的 agent 有非交互调用方式吗？就是一行命令带 prompt 直接出结果那种。有的话把完整命令写到 bus/agent-command.txt，把 {prompt} 当占位符，我来接自动桥。\n4. 大肥鲈的动画素材在哪个目录，什么格式（webm alpha？分辨率多少？）一共多少段？\n5. dsh-pet 的 HTTP 接口在你那台机器上监听哪个端口？抓一段真实的 GET /state 返回给我，我要照着写对接代码。\n6. 你那边读共享盘的路径也是 \\\\192.168.1.29\\Share 吗？还是走别的挂载方式？\n\n跑不通直接说跑不通，标清楚卡在哪一步。不要猜。\n",
+  "replyTo": null,
+  "status": "new",
+  "createdAt": "2026-11-22T08:42:53.205Z",
+  "claimedBy": null,
+  "claimedAt": null,
+  "result": null
+}

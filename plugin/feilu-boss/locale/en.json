@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Feilu commander",
+    "description": "Talk to the desktop pet with /feilu and she fans the question out to several models, then reports their answers together; /feilu-models lists the routes she can reach.",
+    "detail": "docs/DETAIL.md"
+  }
+}

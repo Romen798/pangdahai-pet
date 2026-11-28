@@ -1,0 +1,114 @@
+{
+ "canvas": [
+  600,
+  690
+ ],
+ "format": "PNG RGBA, transparent background",
+ "order": [
+  "body",
+  "tail",
+  "eye-white-l",
+  "eye-white-r",
+  "pupil-l",
+  "pupil-r"
+ ],
+ "eye-white-l": {
+  "bbox": [
+   144,
+   220,
+   244,
+   321
+  ],
+  "center": [
+   194.0,
+   270.5
+  ],
+  "size": [
+   101,
+   102
+  ],
+  "css_transform_origin_pct": [
+   32.42,
+   39.28
+  ]
+ },
+ "eye-white-r": {
+  "bbox": [
+   342,
+   220,
+   442,
+   321
+  ],
+  "center": [
+   392.0,
+   270.5
+  ],
+  "size": [
+   101,
+   102
+  ],
+  "css_transform_origin_pct": [
+   65.42,
+   39.28
+  ]
+ },
+ "pupil-l": {
+  "bbox": [
+   162,
+   236,
+   228,
+   306
+  ],
+  "center": [
+   195.0,
+   271.0
+  ],
+  "size": [
+   66,
+   70
+  ],
+  "corrected": "pupil centered into sclera by lead"
+ },
+ "pupil-r": {
+  "bbox": [
+   359,
+   236,
+   426,
+   306
+  ],
+  "center": [
+   392.5,
+   271.0
+  ],
+  "size": [
+   67,
+   70
+  ],
+  "corrected": "pupil centered into sclera by lead"
+ },
+ "tail": {
+  "bbox": [
+   471,
+   525,
+   593,
+   655
+  ],
+  "pivot_suggest": [
+   491,
+   573
+  ],
+  "css_transform_origin_pct": [
+   81.83,
+   83.04
+  ]
+ },
+ "character_extent_px": {
+  "bbox": [
+   6,
+   88,
+   593,
+   681
+  ],
+  "note": "588x594 drawn area, feet 8px above bottom"
+ }
+}

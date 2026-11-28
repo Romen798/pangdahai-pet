@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none; }
+  html, body {
+    width:100%; height:100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    cursor: grab;
+  }
+  body:active { cursor: grabbing; }
+
+  .bubble {
+    position: absolute;
+    top: 4px; left: 8px; right: 8px;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    max-height: 170px;
+    overflow: hidden;
+    margin: 0 auto;
+    padding: 8px 11px;
+    background: rgba(24,26,29,.94);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 12px;
+    color: #ece9e4;
+    font-size: 12.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;    /* WorkBuddy 回复里带换行时别塌成一坨 */
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px) scale(.92);
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2,.9,.3,1.3);
+    box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    z-index: 5;
+  }
+  .bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -5px; left: 50%;
+    width: 9px; height: 9px;
+    margin-left: -4.5px;
+    background: rgba(24,26,29,.94);
+    border-right: 1px solid rgba(255,255,255,.12);
+    border-bottom: 1px solid rgba(255,255,255,.12);
+    transform: rotate(45deg);
+  }
+  .bubble.show { opacity: 1; transform: translateY(0) scale(1); }
+
+  /* 对话输入条：跟气泡同一个位置，所以打开时要先把气泡收掉 */
+  #askWrap {
+    position: absolute;
+    top: 6px; left: 12px; right: 12px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 6px 7px 6px 10px;
+    background: rgba(24,26,29,.94);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 12px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition: opacity .16s ease, transform .16s ease;
+    z-index: 6;
+  }
+  #askWrap.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  #askInput {
+    flex: 1; min-width: 0;
+    background: transparent;
+    border: 0; outline: 0;
+    color: #ece9e4;
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: text;
+  }
+  #askInput::placeholder { color: rgba(236,233,228,.42); }
+  #askSend {
+    flex: none;
+    border: 0;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(255,255,255,.12);
+    color: #ece9e4;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #askSend:active { background: rgba(255,255,255,.2); }
+  /* 收起按钮：输入条不能只能靠 Esc 关 */
+  #askClose {
+    flex: none;
+    width: 20px; height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(236,233,228,.55);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  #askClose:hover { background: rgba(255,255,255,.12); color: #ece9e4; }
+
+  /* 输入条打开时，气泡往下让位，别被输入条压住看不到她说话 */
+  body.ask-open #bubble { top: 52px; }
+
+  .stage {
+    position: absolute;
+    left: 50%; bottom: 0;
+    transform: translateX(-50%);
+    width: 200px; height: 230px;
+  }
+
+  /* 状态外壳：状态类只加在这一层，避免和 .hop / .shake 抢同一个 animation 属性 */
+  #shell {
+    position: absolute;
+    inset: 0;
+    transition: transform .28s cubic-bezier(.2,.9,.3,1.2), filter .3s ease;
+  }
+
+  /* ---------- 状态（灰盒版，先用 transform / 速度差表达，不依赖新素材） ---------- */
+  #shell.st-sleepy { transform: translateY(4px) scale(.97); filter: saturate(.85) brightness(.93); }
+  #shell.st-sleepy #whole { animation-duration: 6.2s; }
+  #shell.st-sleepy #petFallback .whole { animation-duration: 6.2s; }
+  #shell.st-thinking { transform: rotate(-2.5deg); }
+  #shell.st-thinking #whole { animation-duration: 4.6s; }
+  #shell.st-error { transform: translateY(7px) scale(.96); filter: grayscale(.4) brightness(.9); }
+  #shell.st-happy { animation: cheer 1s ease-in-out 1; }
+  #shell.st-annoyed { animation: wobble .55s ease-in-out infinite; }
+  #shell.st-working { animation: bob 1.05s ease-in-out infinite; }
+
+  @keyframes cheer {
+    0%   { transform: translateY(0) scale(1, 1); }
+    30%  { transform: translateY(-9px) scale(.97, 1.03); }
+    60%  { transform: translateY(0) scale(1.03, .97); }
+    100% { transform: translateY(0) scale(1, 1); }
+  }
+  @keyframes wobble {
+    0%, 100% { transform: translateX(0) rotate(0); }
+    25%      { transform: translateX(-3px) rotate(-1.5deg); }
+    75%      { transform: translateX(3px) rotate(1.5deg); }
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-4px); }
+  }
+
+  /* ---------- 皮肤模式：六个图层叠放 ---------- */
+  #pet {
+    position: absolute;
+    inset: 0;
+    display: none;              /* 量测通过后由 pet.js 切成 block，不用 opacity 过渡，避免隐藏窗口里不推进 */
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+  #whole {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 100%;
+    animation: breathe 3.4s ease-in-out infinite;
+  }
+  #pet .eyeWrap {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: blink 5.4s infinite;
+    /* transform-origin 由 pet.js 按素材实测的眼白中心写入 */
+  }
+  #pet .eyeWrap.d2 { animation-delay: .18s; }
+  #pet .eyeWrap .layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .pupil { transition: transform .07s linear; }
+  #tail { animation: sway 3.6s ease-in-out infinite; }
+
+  /* ---------- 回退模式：原来的 SVG ---------- */
+  #petFallback {
+    display: block;
+    width: 100%; height: 100%;
+    overflow: visible;
+  }
+  #petFallback .whole {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: breathe 3.4s ease-in-out infinite;
+  }
+  #petFallback .eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: blink 5.4s infinite;
+  }
+  #petFallback .eye.d2 { animation-delay: .18s; }
+  #petFallback .tail {
+    transform-box: fill-box;
+    transform-origin: 0% 100%;
+    animation: sway 3.6s ease-in-out infinite;
+  }
+
+  @keyframes breathe {
+    0%, 100% { transform: scale(1, 1); }
+    50%      { transform: scale(1.018, .978); }
+  }
+  @keyframes blink {
+    0%, 91%, 100% { transform: scaleY(1); }
+    94%, 96%      { transform: scaleY(.08); }
+  }
+  @keyframes sway {
+    0%, 100% { transform: rotate(-3deg); }
+    50%      { transform: rotate(4deg); }
+  }
+
+  /* 通用交互类，两种模式共用 */
+  .shake { animation: shake .38s ease-in-out infinite; }
+  @keyframes shake {
+    0%, 100% { transform: translate(0, 0) rotate(0); }
+    25%      { transform: translate(-3px, -1px) rotate(-2deg); }
+    75%      { transform: translate(3px, -1px) rotate(2deg); }
+  }
+
+  .hop { animation: hop .42s cubic-bezier(.3,.8,.4,1); }
+  @keyframes hop {
+    0%   { transform: translateY(0) scale(1, 1); }
+    35%  { transform: translateY(-13px) scale(.96, 1.05); }
+    70%  { transform: translateY(0) scale(1.05, .95); }
+    100% { transform: translateY(0) scale(1, 1); }
+  }
+
+  /* 主动凑过来：横向晃，幅度小，别像抽搐 */
+  .nudge { animation: nudge .9s cubic-bezier(.3,.8,.4,1); }
+  @keyframes nudge {
+    0%   { transform: translateX(0) rotate(0); }
+    25%  { transform: translateX(-6px) rotate(-2deg); }
+    55%  { transform: translateX(6px) rotate(2deg); }
+    80%  { transform: translateX(-2px) rotate(-.6deg); }
+    100% { transform: translateX(0) rotate(0); }
+  }
+
+  /* ---------- 微动作：不加台词，只让她"活着" ---------- */
+  #pet, #petFallback { transform-origin: 50% 100%; }
+
+  /* 抬头看你一眼 */
+  .micro-peek { animation: peek .66s cubic-bezier(.3,.8,.4,1); }
+  @keyframes peek {
+    0%, 100% { transform: translateY(0) rotate(0) scale(1, 1); }
+    38%      { transform: translateY(-5px) rotate(-2deg) scale(.99, 1.02); }
+    72%      { transform: translateY(-1px) rotate(1deg) scale(1, 1); }
+  }
+
+  /* 被戳一下的弹性挤压 */
+  .micro-squash { animation: squash .52s cubic-bezier(.3,.8,.4,1); }
+  @keyframes squash {
+    0%, 100% { transform: scale(1, 1); }
+    28%      { transform: scale(1.07, .93); }
+    62%      { transform: scale(.97, 1.03); }
+  }
+
+  /* 摆尾 */
+  .micro-flick { animation: flick .7s cubic-bezier(.3,.8,.4,1); }
+  @keyframes flick {
+    0%, 100% { transform: rotate(0); }
+    30%      { transform: rotate(-4deg); }
+    68%      { transform: rotate(3deg); }
+  }
+
+  /* ---------- 鲸鱼喷水：高兴、被摸头、偶尔自己来一下 ---------- */
+  #spout {
+    position: absolute;
+    left: 50%; bottom: 78.5%;
+    width: 30%;
+    transform: translateX(-50%) scale(.2);
+    transform-origin: 50% 100%;
+    opacity: 0;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+  #spout.spout-on { animation: spoutUp 1.5s cubic-bezier(.2,.8,.3,1) 1; }
+  @keyframes spoutUp {
+    0%   { transform: translateX(-50%) scale(.25); opacity: 0; }
+    14%  { opacity: .95; }
+    34%  { transform: translateX(-50%) translateY(-4px) scale(1, 1.06); opacity: .95; }
+    66%  { transform: translateX(-50%) translateY(-12px) scale(1.06, .96); opacity: .7; }
+    100% { transform: translateX(-50%) translateY(-22px) scale(1.1, .9); opacity: 0; }
+  }
+
+  /* ---------- 表情粒子（爱心）：投喂、摸到关口时冒几颗 ---------- */
+  #fx { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+  .heart {
+    position: absolute;
+    left: 50%; bottom: 52%;
+    font-size: 14px;
+    line-height: 1;
+    color: #ff8fa3;
+    text-shadow: 0 0 6px rgba(255,143,163,.45);
+    animation: heartUp 1.5s ease-out forwards;
+    will-change: transform, opacity;
+  }
+  @keyframes heartUp {
+    0%   { opacity: 0; transform: translate(-50%, 0) scale(.55); }
+    16%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -108px) scale(1.1); }
+  }
+</style>
+</head>
+<body>
+  <div id="fx"></div>
+
+  <div class="bubble" id="bubble">喝水。</div>
+
+  <div id="askWrap">
+    <input id="askInput" type="text" maxlength="200" autocomplete="off" placeholder="跟大肥鲸说点什么">
+    <button id="askSend" type="button">说</button>
+    <button id="askClose" type="button" title="收起" aria-label="收起">×</button>
+  </div>
+
+  <div class="stage">
+  <div id="shell">
+
+    <!-- 皮肤模式：六层，同一 600x690 画布，直接 inset:0 叠放 -->
+    <!-- 眼白和瞳孔必须包在同一个 wrapper 里：只压眼白的话瞳孔会浮在压扁的眼白外面 -->
+    <div id="pet">
+      <div id="whole">
+        <img id="tail"    class="layer"      src="assets/skin/tail.png"        alt="">
+        <img id="bodyImg" class="layer"      src="assets/skin/body.png"        alt="">
+        <div class="eyeWrap" id="eyeWrapL">
+          <img id="eyeL"    class="layer"    src="assets/skin/eye-white-l.png" alt="">
+          <img id="pupilL"  class="layer pupil" src="assets/skin/pupil-l.png"  alt="">
+        </div>
+        <div class="eyeWrap d2" id="eyeWrapR">
+          <img id="eyeR"    class="layer"    src="assets/skin/eye-white-r.png" alt="">
+          <img id="pupilR"  class="layer pupil" src="assets/skin/pupil-r.png"  alt="">
+        </div>
+      </div>
+      <!-- 鲸鱼喷水：只在头上喷，跟皮肤一起出现/消失 -->
+      <img id="spout" src="assets/skin/spout.png" alt="">
+    </div>
+
+    <!-- 回退模式：缺图时用这套，原样保留 -->
+    <svg id="petFallback" viewBox="0 0 200 230">
+      <defs>
+        <radialGradient id="bodyG" cx="36%" cy="26%" r="78%">
+          <stop offset="0%" stop-color="#ffdcab"/>
+          <stop offset="62%" stop-color="#f7c286"/>
+          <stop offset="100%" stop-color="#e9aa6c"/>
+        </radialGradient>
+        <filter id="soft" x="-40%" y="-60%" width="180%" height="240%">
+          <feGaussianBlur stdDeviation="5"/>
+        </filter>
+      </defs>
+
+      <ellipse cx="100" cy="214" rx="50" ry="8" fill="#000" opacity=".26" filter="url(#soft)"/>
+
+      <g class="whole">
+        <path class="tail" d="M156 168 q30 4 27 30 q-2 17 -17 13"
+              fill="none" stroke="#e9aa6c" stroke-width="13" stroke-linecap="round"/>
+
+        <path d="M58 84 q-8 -34 6 -38 q14 -4 24 26 Z" fill="#e9aa6c"/>
+        <path d="M142 84 q8 -34 -6 -38 q-14 -4 -24 26 Z" fill="#e9aa6c"/>
+        <path d="M64 80 q-4 -22 4 -25 q9 -2 15 18 Z" fill="#e0836f" opacity=".55"/>
+        <path d="M136 80 q4 -22 -4 -25 q-9 -2 -15 18 Z" fill="#e0836f" opacity=".55"/>
+
+        <ellipse cx="100" cy="132" rx="64" ry="62" fill="url(#bodyG)"/>
+        <ellipse cx="100" cy="176" rx="30" ry="16" fill="#ffd9ab" opacity=".45"/>
+        <ellipse cx="74" cy="196" rx="15" ry="9" fill="#e9aa6c"/>
+        <ellipse cx="126" cy="196" rx="15" ry="9" fill="#e9aa6c"/>
+
+        <g class="eye">
+          <ellipse cx="78" cy="124" rx="12.5" ry="13.5" fill="#fffdf8"/>
+          <circle class="pupil" cx="78" cy="125" r="6.6" fill="#2b2320"/>
+          <circle cx="80" cy="122" r="2.1" fill="#fff" opacity=".92"/>
+        </g>
+        <g class="eye d2">
+          <ellipse cx="122" cy="124" rx="12.5" ry="13.5" fill="#fffdf8"/>
+          <circle class="pupil" cx="122" cy="125" r="6.6" fill="#2b2320"/>
+          <circle cx="124" cy="122" r="2.1" fill="#fff" opacity=".92"/>
+        </g>
+
+        <ellipse cx="58" cy="148" rx="10" ry="6" fill="#e8746a" opacity=".3"/>
+        <ellipse cx="142" cy="148" rx="10" ry="6" fill="#e8746a" opacity=".3"/>
+
+        <path d="M93 152 q7 7 14 0" fill="none" stroke="#8a5732" stroke-width="3"
+              stroke-linecap="round" opacity=".85"/>
+      </g>
+    </svg>
+
+  </div>
+  </div>
+
+<script src="pet.js"></script>
+</body>
+</html>
