@@ -3,6 +3,9 @@
 
 const MAX_PER_SCENE = 8;      // 一个场景最多加 8 句，再多就不是「补两句」了
 const MAX_CHARS = 60;         // 和 say 的上限对齐，超了会被截断，不如直接拒
+const MAX_SCOPES = 20;        // 备份导入的 scope 上限，防止手滑粘进来一大坨
+const MAX_BACKUP_LINES = 400; // 整库备份的总行数上限
+const SCOPE_RE = /^[a-z0-9][a-z0-9-]{0,23}$/i;
 
 const PET_SCENES = [
   { key: 'attention', label: '戳一下', hint: '被戳时的回应' },
@@ -74,6 +77,28 @@ function addLine(map, scene, text) {
   return { ok: true, map: next, text: t };
 }
 
+// 一次粘多行：能加的加，重复/超上限的原样回报，不要整批失败
+function addLines(map, scene, texts) {
+  const cur = normalizeMap(map);
+  const list = (Array.isArray(texts) ? texts : []).slice(0, 50);
+  let work = cur;
+  const added = [];
+  const rejected = [];
+  for (const raw of list) {
+    const r = addLine(work, scene, raw);
+    if (r.ok) {
+      work = r.map;
+      added.push(r.text);
+    } else {
+      rejected.push({ text: clean(raw) || '（空）', error: r.error });
+    }
+  }
+  if (!added.length) {
+    return { ok: false, error: rejected.length ? rejected[0].error : '没有可加的句子', map: cur, added, rejected };
+  }
+  return { ok: true, map: work, added, rejected };
+}
+
 function removeLine(map, scene, index) {
   const cur = normalizeMap(map);
   const list = (cur[scene] || []).slice();
@@ -84,6 +109,52 @@ function removeLine(map, scene, index) {
   if (list.length) next[scene] = list;
   else delete next[scene];
   return { ok: true, map: next };
+}
+
+// 整库备份：只带合法 scope + 清洗后的句子，别把 settings 之类的东西卷进来
+function exportPayload(custom) {
+  const map = {};
+  const src = custom && typeof custom === 'object' ? custom : {};
+  for (const scope of Object.keys(src)) {
+    if (!SCOPE_RE.test(scope)) continue;
+    const m = normalizeMap(src[scope]);
+    if (Object.keys(m).length) map[scope] = m;
+  }
+  return {
+    app: 'desktop-pet',
+    kind: 'lines',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    customLines: map
+  };
+}
+
+// 导入：接受整库 JSON，也接受只有 { pet, talk, 插件id } 的裸 map
+function importPayload(input) {
+  let obj = input;
+  if (typeof obj === 'string') {
+    try { obj = JSON.parse(obj); } catch (e) { return { ok: false, error: '不是有效的 JSON' }; }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: '备份格式不对' };
+  if (obj.version != null && Number(obj.version) !== 1) return { ok: false, error: '版本不认识：' + obj.version };
+  const raw = obj.customLines && typeof obj.customLines === 'object' ? obj.customLines : obj;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: '备份里没有台词' };
+
+  const map = {};
+  let count = 0;
+  let scopes = 0;
+  for (const scope of Object.keys(raw)) {
+    if (!SCOPE_RE.test(scope)) continue;
+    if (scopes >= MAX_SCOPES) return { ok: false, error: '备份里的分组太多（上限 ' + MAX_SCOPES + '）' };
+    const m = normalizeMap(raw[scope]);
+    const n = Object.keys(m).reduce((sum, k) => sum + m[k].length, 0);
+    if (!n) continue;
+    count += n;
+    if (count > MAX_BACKUP_LINES) return { ok: false, error: '备份里的台词太多（上限 ' + MAX_BACKUP_LINES + ' 句）' };
+    map[scope] = m;
+    scopes += 1;
+  }
+  return { ok: true, map, count, scopes };
 }
 
 // 面板要的目录：场景 + 已经加过的句子
@@ -105,5 +176,8 @@ exports.clean = clean;
 exports.normalizeMap = normalizeMap;
 exports.mergePool = mergePool;
 exports.addLine = addLine;
+exports.addLines = addLines;
 exports.removeLine = removeLine;
+exports.exportPayload = exportPayload;
+exports.importPayload = importPayload;
 exports.catalog = catalog;

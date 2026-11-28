@@ -52,5 +52,39 @@ check('面板目录：带 key/label/hint/custom', () => {
   assert.strictEqual(c.length, 9);
 });
 
+check('批量加：多行一次进，重复与超上限单独挑出来', () => {
+  const r = L.addLines({}, 'happy', ['舒服', ' 舒服 ', '再来一下', '3', '4', '5', '6', '7', '8', '9']);
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(r.map.happy, ['舒服', '再来一下', '3', '4', '5', '6', '7', '8']);
+  assert.strictEqual(r.added.length, 8);
+  assert.strictEqual(r.rejected.length, 2);
+  assert.ok(r.rejected.some((x) => x.error.indexOf('已经在了') >= 0));
+  assert.ok(r.rejected.some((x) => x.error.indexOf('最多') >= 0));
+});
+check('批量加：全是重复就整批拒绝，返回第一条原因', () => {
+  const r = L.addLines({ happy: ['舒服'] }, 'happy', ['舒服', ' 舒服 ']);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.rejected.length, 2);
+});
+check('整库导出：只留合法 scope，句子清洗后带版本', () => {
+  const p = L.exportPayload({ pet: { happy: [' 好 ', '好'] }, 'focus-timer': { complete: ['🍅 {n}'] }, bad_key_xxx: { a: ['x'] }, talk: 'x' });
+  assert.strictEqual(p.kind, 'lines');
+  assert.strictEqual(p.version, 1);
+  assert.deepStrictEqual(p.customLines.pet, { happy: ['好'] });
+  assert.deepStrictEqual(p.customLines['focus-timer'], { complete: ['🍅 {n}'] });
+  assert.strictEqual('bad_key_xxx' in p.customLines, false);
+});
+check('整库导入：JSON 字符串往返，坏句清掉，版本太高拒绝', () => {
+  const p = L.exportPayload({ pet: { happy: ['舒服'] }, talk: { done: ['收工'] } });
+  const r = L.importPayload(JSON.stringify(p));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.count, 2);
+  assert.deepStrictEqual(r.map, p.customLines);
+  assert.strictEqual(L.importPayload('{').ok, false);
+  assert.strictEqual(L.importPayload(JSON.stringify({ version: 2, customLines: {} })).ok, false);
+  const raw = L.importPayload({ pet: { happy: ['好', 3, ''] } });
+  assert.deepStrictEqual(raw.map, { pet: { happy: ['好'] } });
+});
+
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 if (fails.length) process.exitCode = 1;

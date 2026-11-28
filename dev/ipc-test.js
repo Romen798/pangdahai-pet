@@ -58,7 +58,7 @@ const EXPECT = {
     'skin:metrics', 'state:get', 'pet:feed', 'pet:state:get', 'pet:event', 'pet:ask',
     'name:set', 'game:open', 'game:info', 'game:result', 'appearance:get', 'bridge:check',
     'plugin:list', 'plugin:command', 'plugin:setting',
-    'lines:catalog', 'lines:add', 'lines:remove'
+    'lines:catalog', 'lines:add', 'lines:add-many', 'lines:remove', 'lines:export', 'lines:import'
   ],
   on: [
     'state:set', 'setting:set', 'appearance:set', 'bridge:config',
@@ -68,9 +68,9 @@ const EXPECT = {
   ]
 };
 
-check('main.js 能加载，且注册了 33 个频道', () => {
+check('main.js 能加载，且注册了 36 个频道', () => {
   require('../app/main.js');
-  assert.strictEqual(Object.keys(handled).length, 18, 'handle 数量不对');
+  assert.strictEqual(Object.keys(handled).length, 21, 'handle 数量不对');
   assert.strictEqual(Object.keys(listed).length, 15, 'on 数量不对');
 });
 

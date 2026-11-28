@@ -48,7 +48,10 @@ contextBridge.exposeInMainWorld('api', {
   pluginSetting: (id, key, value) => ipcRenderer.invoke('plugin:setting', id, key, value),
   lineCatalog: () => ipcRenderer.invoke('lines:catalog'),
   lineAdd: (scope, scene, text) => ipcRenderer.invoke('lines:add', scope, scene, text),
+  lineAddMany: (scope, scene, texts) => ipcRenderer.invoke('lines:add-many', scope, scene, texts),
   lineRemove: (scope, scene, index) => ipcRenderer.invoke('lines:remove', scope, scene, index),
+  lineExport: () => ipcRenderer.invoke('lines:export'),
+  lineImport: (payload) => ipcRenderer.invoke('lines:import', payload),
   // 穿透由桌宠按"鼠标在不在她身上"自己喊；安静模式走现成的 setSetting
   petPassthrough: (ignore) => ipcRenderer.send('pet:passthrough', ignore),
   quit: () => ipcRenderer.send('app:quit')
