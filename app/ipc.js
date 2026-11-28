@@ -259,6 +259,13 @@ function registerIpc(ctx) {
     return host.invoke(String(id || ''), String(cmdId || ''));
   });
 
+  // 面板改插件设置：宿主 clamp 到清单声明的区间，再存进 data.json
+  ipcMain.handle('plugin:setting', (e, id, key, value) => {
+    const host = ctx.pluginHost;
+    if (!host) return { ok: false, error: '插件宿主没起来' };
+    return host.setSetting(String(id || ''), String(key || ''), value);
+  });
+
   /* ---------------- 窗口拖动与开关 ---------------- */
 
   ipcMain.on('drag:start', () => {

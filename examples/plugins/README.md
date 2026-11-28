@@ -84,11 +84,34 @@ ctx.storage.remove('left');
 - 写失败（超限/坏 key）返回 `false`，不会抛错
 - 值必须是能 JSON 序列化的；读出来是副本，改它不会污染抽屉
 
+## 让面板画设置框（`settings`）
+
+在清单里声明 `settings`，面板会自动画数字输入框，宿主负责 clamp 和落盘（`data.json` 的 `pluginSettings.<id>`）：
+
+```json
+"permissions": ["settings"],
+"settings": [
+  { "key": "focusMin", "label": "专注分钟", "min": 1, "max": 120, "default": 25 }
+]
+```
+
+插件里用 `ctx.settings.get('focusMin')` / `ctx.settings.all()` 读，改完立刻生效（当前这一段不会跳，下一段用新值）。
+一个插件最多 4 项，只支持 `number`。
+
+## 面板小柱图（`ctx.panel.bars`）
+
+```js
+ctx.panel.bars([{ label: '11-27', value: 3 }, { label: '11-28', value: 1 }]);
+```
+
+最多 14 根，标签 ≤8 字，值取整到 0–999；面板按最大值缩放画成迷你柱图，0 也会留一根短柱。
+
 ## 自带的番茄钟
 
-`plugins/focus-timer` 是第一个真插件：25 / 15 / 45 分钟三档专注 + 5 分钟休息，
-徽标显示 `专注 24:35` 和进度条，休息时带今日番茄数 `休息 04:12 · 🍅2`；
-面板上有五个按钮；计时每分钟落盘一次，重启后接着倒计时。
+`plugins/focus-timer` 是第一个真插件：专注/休息分钟在面板里自己填（默认 25 + 5），
+徽标显示 `专注 18:40` 和进度条，休息时带今日番茄数 `休息 04:12 · 🍅3`；
+面板卡里有近 7 天番茄数小柱图；计时每分钟落盘，重启后接着倒计时。
 装法同上，把目录拷到 `%APPDATA%\desktop-pet\plugins\`。
+
 
 

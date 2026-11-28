@@ -524,6 +524,28 @@ function renderLook(a) {
         tag.textContent = p.status === 'active' ? p.permissions.join(' / ') : '没装上：' + p.error;
         row.appendChild(name);
         row.appendChild(tag);
+        // 插件声明的设置项：面板画成数字输入框，改完宿主 clamp 并存盘
+        (p.settings || []).forEach((s) => {
+          const box = document.createElement('label');
+          box.className = 'pluginSet';
+          const cap = document.createElement('span');
+          cap.textContent = s.label;
+          const input = document.createElement('input');
+          input.type = 'number';
+          input.min = String(s.min);
+          input.max = String(s.max);
+          input.value = String(s.value);
+          input.addEventListener('change', () => {
+            if (!window.api.pluginSetting) return;
+            window.api.pluginSetting(p.id, s.key, input.value).then((r) => {
+              if (r && r.ok) { input.value = String(r.value); tag.textContent = '已保存'; }
+              else tag.textContent = '没存上：' + ((r && r.error) || '未知错误');
+            });
+          });
+          box.appendChild(cap);
+          box.appendChild(input);
+          row.appendChild(box);
+        });
         // 插件注册的按钮：面板替它调，成功后让插件自己刷徽标
         (p.commands || []).forEach((c) => {
           const btn = document.createElement('button');
@@ -538,6 +560,26 @@ function renderLook(a) {
           });
           row.appendChild(btn);
         });
+        // 迷你柱图：插件自己喂的数据，0 也画一根短柱，方便看出「哪天没做」
+        if (Array.isArray(p.bars) && p.bars.length) {
+          const chart = document.createElement('div');
+          chart.className = 'pluginBars';
+          const max = Math.max(1, ...p.bars.map((b) => b.value));
+          p.bars.forEach((b) => {
+            const col = document.createElement('div');
+            col.className = 'pluginBarCol';
+            const bar = document.createElement('div');
+            bar.className = 'pluginBar';
+            bar.style.height = Math.max(2, Math.round((b.value / max) * 20)) + 'px';
+            bar.title = b.label + '：' + b.value;
+            const lb = document.createElement('span');
+            lb.textContent = b.label;
+            col.appendChild(bar);
+            col.appendChild(lb);
+            chart.appendChild(col);
+          });
+          row.appendChild(chart);
+        }
         el.appendChild(row);
       });
     }).catch(() => { el.textContent = '插件列表读不到'; });

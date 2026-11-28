@@ -49,7 +49,9 @@ let data = {
   },
   pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
   // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
-  plugins: {}
+  plugins: {},
+  // 用户在面板上给插件填的设置：{ 插件id: { key: value } }
+  pluginSettings: {}
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -73,6 +75,7 @@ function loadData() {
       data.settings.petName = normalizeName(data.settings.petName);
       data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }, d.pet || {});
       data.plugins = (d.plugins && typeof d.plugins === 'object' && !Array.isArray(d.plugins)) ? d.plugins : {};
+      data.pluginSettings = (d.pluginSettings && typeof d.pluginSettings === 'object' && !Array.isArray(d.pluginSettings)) ? d.pluginSettings : {};
     }
   } catch (e) { /* 首次运行没有文件 */ }
 }
@@ -735,7 +738,9 @@ function initPlugins() {
     petSay,
     log: (msg) => console.log('[plugin-host] ' + msg),
     storeGet: (id) => (data.plugins && data.plugins[id]) || {},
-    storeSet: (id, obj) => { data.plugins[id] = obj; saveData(); }
+    storeSet: (id, obj) => { data.plugins[id] = obj; saveData(); },
+    settingsGet: (id) => (data.pluginSettings && data.pluginSettings[id]) || {},
+    settingsSet: (id, obj) => { data.pluginSettings[id] = obj; saveData(); }
   });
   pluginHost.bind(engine);
   try {

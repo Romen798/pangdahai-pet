@@ -17,7 +17,7 @@ const { readManifest } = require('./manifest');
 
 const HOST_VERSION = '1.0.0';
 // 已经实现的能力；清单里申请了别的，宿主给不出就当装不上
-const SUPPORTED = ['say', 'activity', 'commands', 'storage'];
+const SUPPORTED = ['say', 'activity', 'commands', 'storage', 'settings'];
 const PLUGIN_LABEL_MAX = 40;       // 插件徽标文字比内核更紧
 const PLUGIN_TTL_MAX_MS = 5 * 60000; // 插件最多挂 5 分钟
 const RATE_PER_MIN = 60;           // 每个插件每分钟最多调用 60 次
@@ -26,6 +26,7 @@ const CMD_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const STORE_KEY_RE = /^[a-z0-9._-]{1,32}$/;
 const STORE_BYTES_MAX = 2048;      // 每个插件最多存 2 KB，不做数据库
 const STORE_VALUE_MAX = 800;       // 单个值序列化后最多 800 字符
+const BARS_MAX = 14;               // 面板小柱图最多 14 根
 
 function text(v, max) {
   return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
@@ -40,6 +41,8 @@ class PluginHost {
    * @param {() => number} [deps.now]
    * @param {(id:string)=>object} [deps.storeGet] 读某插件上一次存的键值
    * @param {(id:string, obj:object)=>void} [deps.storeSet] 落盘某插件的键值
+   * @param {(id:string)=>object} [deps.settingsGet] 读用户给插件填的设置
+   * @param {(id:string, obj:object)=>void} [deps.settingsSet] 落盘某插件的设置
    */
   constructor(deps = {}) {
     this.pushPetState = deps.pushPetState || (() => {});
@@ -48,6 +51,8 @@ class PluginHost {
     this.now = deps.now || (() => Date.now());
     this.storeGet = deps.storeGet || (() => ({}));
     this.storeSet = deps.storeSet || (() => {});
+    this.settingsGet = deps.settingsGet || (() => ({}));
+    this.settingsSet = deps.settingsSet || (() => {});
     this.plugins = new Map();   // id -> { manifest, dir, api, status, error }
     this.rates = new Map();     // id -> 最近一分钟的调用时间戳
     this.engine = null;         // 懒绑定：main.js 里 engine 可能比宿主晚建
@@ -82,12 +87,19 @@ class PluginHost {
       this.log('plugin 跳过 ' + m.id + '：' + errors[0]);
       return { ok: false, id: m.id, errors };
     }
+    if (m.settings.length && m.permissions.indexOf('settings') < 0) {
+      const errors = ['清单里有 settings 字段，就要申请 settings 能力'];
+      this.log('plugin 跳过 ' + m.id + '：' + errors[0]);
+      return { ok: false, id: m.id, errors };
+    }
     // 同 id 重复装：后加载的不覆盖先加载的，避免两份代码抢一个徽标
     if (this.plugins.has(m.id)) {
       return { ok: false, id: m.id, errors: ['插件 ' + m.id + ' 已经加载过了'] };
     }
 
-    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null };
+    const rec = { manifest: m, dir, status: 'loading', error: '', api: null, commands: [], store: null, bars: [] };
+    rec.settingsDef = m.settings || [];
+    rec.settingsVal = this._valuesOf(m.id, rec.settingsDef);
     this.plugins.set(m.id, rec);
 
     let entry;
@@ -144,8 +156,30 @@ class PluginHost {
       id: p.manifest.id, name: p.manifest.name, version: p.manifest.version,
       description: p.manifest.description, permissions: p.manifest.permissions.slice(),
       status: p.status, error: p.error,
-      commands: p.commands.map((c) => ({ id: c.id, label: c.label }))
+      commands: p.commands.map((c) => ({ id: c.id, label: c.label })),
+      settings: p.settingsDef.map((d) => {
+        const hit = p.settingsVal.find((v) => v.key === d.key);
+        return { key: d.key, label: d.label, min: d.min, max: d.max, value: hit ? hit.value : d.default };
+      }),
+      bars: p.bars.slice()
     }));
+  }
+
+  /** 面板改设置：clamp 到 min–max，存好，返回最终值 */
+  setSetting(id, key, raw) {
+    const rec = this.plugins.get(id);
+    if (!rec) return { ok: false, error: '没有这个插件' };
+    const def = rec.settingsDef.find((d) => d.key === String(key));
+    if (!def) return { ok: false, error: '这个插件没有这个设置项' };
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return { ok: false, error: '要填数字' };
+    const value = Math.min(def.max, Math.max(def.min, Math.round(n)));
+    const hit = rec.settingsVal.find((v) => v.key === def.key);
+    if (hit) hit.value = value;
+    const flat = {};
+    rec.settingsVal.forEach((v) => { flat[v.key] = v.value; });
+    try { this.settingsSet(id, flat); } catch (e) { this.log('设置落盘失败：' + e.message); }
+    return { ok: true, value };
   }
 
   /** 执行插件注册的某个按钮。找不到/抛错都返回人话，不炸面板 */
@@ -217,7 +251,52 @@ class PluginHost {
         remove: (key) => this._storeRemove(rec, key)
       };
     }
+    if (has('settings')) {
+      // 用户在面板上填的数：面板画成输入框，宿主 clamp 后存起来
+      ctx.settings = {
+        get: (key, fallback) => {
+          const hit = rec.settingsVal.find((v) => v.key === String(key));
+          return hit ? hit.value : (fallback === undefined ? null : fallback);
+        },
+        all: () => {
+          const out = {};
+          rec.settingsVal.forEach((v) => { out[v.key] = v.value; });
+          return out;
+        }
+      };
+    }
+    // 插件卡里的迷你柱图：不申请 settings 的插件只读，不影响面板
+    ctx.panel = {
+      bars: (arr) => {
+        if (!Array.isArray(arr)) return false;
+        const clean = [];
+        for (const b of arr.slice(0, BARS_MAX)) {
+          if (!b || typeof b !== 'object') continue;
+          const label = text(b.label, 8);
+          const value = Number(b.value);
+          if (!label || !Number.isFinite(value) || value < 0) continue;
+          clean.push({ label, value: Math.min(999, Math.round(value)) });
+        }
+        rec.bars = clean;
+        return true;
+      }
+    };
     return ctx;
+  }
+
+  _loadSettings(id) {
+    let raw = null;
+    try { raw = this.settingsGet(id); } catch (e) { return {}; }
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  }
+
+  _valuesOf(id, defs) {
+    const saved = this._loadSettings(id);
+    return defs.map((d) => {
+      const n = Number(saved[d.key]);
+      const value = Number.isFinite(n) ? Math.min(d.max, Math.max(d.min, Math.round(n))) : d.default;
+      return { key: d.key, value };
+    });
   }
 
   _storeGet(rec, key, fallback) {
