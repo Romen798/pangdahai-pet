@@ -220,15 +220,15 @@
   /* ---------- 桌面巡游：切换成侧游专用 6 帧精灵图，不再把正面身体压扁 ---------- */
   #swimSprite {
     position: absolute;
-    left: -25px;
-    top: 0;
-    width: 250px;
-    height: 250px;
+    left: -10px;
+    top: 10px;
+    width: 220px;
+    height: 220px;
     display: none;
     pointer-events: none;
     background-image: url("assets/skin/swim.png");
     background-repeat: no-repeat;
-    background-size: 1500px 250px;
+    background-size: 1320px 220px;
     background-position: 0 0;
     transform-origin: 50% 80%;
     will-change: background-position, transform;
@@ -237,12 +237,12 @@
   body.swimming #petFallback { display: none !important; }
   body.swimming #swimSprite {
     display: block;
-    animation: swimFrames .9s steps(6) infinite;
+    animation: swimFrames 1.05s steps(6) infinite;
     transform: scaleX(var(--swim-dir, 1));
   }
   @keyframes swimFrames {
     0%   { background-position: 0 0; }
-    100% { background-position: -1500px 0; }
+    100% { background-position: -1320px 0; }
   }
 
   /* 通用交互类，两种模式共用 */
