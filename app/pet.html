@@ -219,6 +219,19 @@
 
   /* 通用交互类，两种模式共用 */
   .shake { animation: shake .38s ease-in-out infinite; }
+
+  /* 拖动期间把呼吸/眨眼/摆尾全停掉：窗口本身每帧都在挪，再叠动画就是白烧 GPU */
+  body.dragging #shell,
+  body.dragging #whole,
+  body.dragging #pet,
+  body.dragging #petFallback,
+  body.dragging #petFallback .whole,
+  body.dragging #petFallback .eye,
+  body.dragging #tail,
+  body.dragging .eye {
+    animation-play-state: paused !important;
+  }
+  body.dragging .pupil { transition: none !important; }
   @keyframes shake {
     0%, 100% { transform: translate(0, 0) rotate(0); }
     25%      { transform: translate(-3px, -1px) rotate(-2deg); }
