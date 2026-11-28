@@ -205,12 +205,19 @@ class PetBridge {
     this.stateMissing = false;
     this._setStatus('ok', '已连接');
 
-    // 同一状态不重复推送：否则每 2 秒重发一次，渲染端动画会被反复打断
-    const key = String(payload.state) + '|' + String(payload.message || '');
+    // 同一状态不重复推送：否则每 2 秒重发一次，渲染端动画会被反复打断。
+    // 活动也要进 key：状态没变但"在写代码"变成"在跑测试"时，徽标必须更新。
+    const actKey = payload.activity ? JSON.stringify(payload.activity) : '';
+    const key = String(payload.state) + '|' + String(payload.message || '') + '|' + actKey;
     if (key === this.lastState) return;
     this.lastState = key;
     try {
-      this.onState({ state: payload.state, message: payload.message || '', ts: payload.ts || Date.now() });
+      this.onState({
+        state: payload.state,
+        message: payload.message || '',
+        activity: payload.activity,
+        ts: payload.ts || Date.now()
+      });
     } catch (e) { this.log('bridge onState threw: ' + e.message); }
   }
 

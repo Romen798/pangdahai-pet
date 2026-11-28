@@ -7,6 +7,7 @@
   let state = { alarms: [], settings: {} };
   let editingId = null;
   let pickedDays = [0, 1, 2, 3, 4, 5, 6];
+  let petSnap = null;
 
   /* ---------- 星期选择 ---------- */
   const daysBox = $('fDays');
@@ -410,6 +411,61 @@ function renderLook(a) {
     if (window.confirm('退出桌宠？闹钟就不再响了。')) window.api.quit();
   });
 
+  /* ---------- 现在：情绪 + 活动 ---------- */
+
+  const STATE_TEXT = {
+    idle: '闲着', sleepy: '困了', attention: '在看你',
+    annoyed: '不高兴', happy: '高兴', thinking: '在想',
+    working: '干活', error: '出岔子'
+  };
+  const SOURCE_TEXT = { workbuddy: 'WorkBuddy', task: '任务', plugin: '插件', local: '本地' };
+
+  function ageText(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    if (s < 60) return s + ' 秒';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' 分钟';
+    return Math.floor(m / 60) + ' 小时';
+  }
+
+  function paintNow() {
+    const dot = $('stateDot');
+    const name = $('stateName');
+    const age = $('stateAge');
+    const line = $('actLine');
+    const meta = $('actMeta');
+    if (!dot || !name || !line) return;
+
+    const snap = petSnap || {};
+    const st = STATE_TEXT[snap.state] ? snap.state : 'idle';
+    dot.dataset.state = st;
+    name.textContent = STATE_TEXT[st];
+
+    const a = snap.activity;
+    if (a && a.label) {
+      line.textContent = a.label;
+      line.classList.remove('empty-state');
+      const parts = [];
+      if (a.source) parts.push(SOURCE_TEXT[a.source] || a.source);
+      if (a.progress != null) parts.push(a.progress + '%');
+      meta.textContent = parts.join(' · ');
+      age.textContent = a.since ? ageText(Date.now() - a.since) : '';
+    } else {
+      line.textContent = '没在干什么';
+      line.classList.add('empty-state');
+      meta.textContent = '';
+      // 没有活动时，至少让人知道这个情绪已经持续了多久
+      age.textContent = snap.stateSince ? ageText(Date.now() - snap.stateSince) : '';
+    }
+  }
+
+  if (window.api.onPetState) {
+    window.api.onPetState((s) => { petSnap = s; paintNow(); });
+  }
+  if (window.api.petStateGet) {
+    window.api.petStateGet().then((s) => { petSnap = s; paintNow(); }).catch(() => {});
+  }
+
   /* ---------- 时钟 ---------- */
   function tickClock() {
     const n = new Date();
@@ -417,14 +473,15 @@ function renderLook(a) {
     const live = state.alarms.filter((a) => a.on);
     if (!live.length) {
       $('next').textContent = '还没有生效的闹钟';
-      return;
+    } else {
+      let best = null;
+      live.forEach((a) => {
+        const ts = nextTs(a, n);
+        if (ts && (best === null || ts < best.ts)) best = { ts, a };
+      });
+      $('next').textContent = best ? '下一个 ' + gapText(best.ts - n.getTime()) : '';
     }
-    let best = null;
-    live.forEach((a) => {
-      const ts = nextTs(a, n);
-      if (ts && (best === null || ts < best.ts)) best = { ts, a };
-    });
-    $('next').textContent = best ? '下一个 ' + gapText(best.ts - n.getTime()) : '';
+    paintNow();
   }
 
   /* ---------- 启动 ---------- */

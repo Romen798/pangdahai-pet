@@ -96,14 +96,21 @@ function applyPetName() {
 
 /* ---------------- 状态机 ---------------- */
 
-// 只把"有变化"的状态推给渲染端；同状态重复推送会让渲染端重启动画
+// 只把"有变化"的状态推给渲染端；同状态重复推送会让渲染端重启动画。
+// 活动变化单独放行：它只换徽标，不该带着表情一起重播。
 // opts.quiet：任务进度的状态变化，别让 talker 再补一句（已经有任务汇报了）
 function pushPetState(result, opts) {
-  if (!result || !result.changed || !petWin) return;
+  if (!result || (!result.changed && !result.activityChanged) || (!petWin && !panelWin)) return;
   const quiet = !!(opts && opts.quiet);
   const prev = lastPetState;
   lastPetState = result.state;
-  try { petWin.webContents.send('pet:state', result); } catch (e) { /* 窗口正在销毁 */ }
+  if (petWin && !petWin.isDestroyed()) {
+    try { petWin.webContents.send('pet:state', result); } catch (e) { /* 窗口正在销毁 */ }
+  }
+  // 面板的「现在」卡也要跟着动，否则只有重新打开才刷新
+  if (panelWin && !panelWin.isDestroyed()) {
+    try { panelWin.webContents.send('pet:state', result); } catch (e) { /* 窗口正在销毁 */ }
+  }
 
   // 状态回落时给一句"这条过了"——只在真干活之后说，聊天、报错恢复都不算
   if (!quiet && prev && talker && proactiveOn()) {
@@ -395,7 +402,13 @@ function fire(alarm, isSnooze, ts) {
   saveData();
 
   createRing(alarm, isSnooze);
-  if (engine) pushPetState(engine.push('alarm'));
+  const activity = {
+    kind: 'done',
+    label: '闹钟：' + shortText(alarm.label || '时间到了', 18),
+    source: 'local',
+    ttlMs: 10000
+  };
+  if (engine) pushPetState(engine.push('alarm', { activity }));
   if (petWin) petWin.webContents.send('pet:alarm');
   if (panelWin) panelWin.webContents.send('state:changed');
   if (tray) tray.setToolTip('闹钟中 · ' + (alarm.label || '提醒'));
@@ -497,10 +510,12 @@ function shortText(s, n) {
 function onTaskUpdate(u) {
   if (u.state === 'done') {
     petSay({ text: '「' + shortText(u.text) + '」跑完了' + (u.message ? '：' + u.message : '。'), ms: 6500, force: true });
-    if (engine) pushPetState(engine.push('remote', { state: 'done', message: '' }), { quiet: true });
+    const activity = { kind: 'done', label: '「' + shortText(u.text) + '」完成', source: 'task', ttlMs: 8000 };
+    if (engine) pushPetState(engine.push('remote', { state: 'done', message: '', activity }), { quiet: true });
   } else {
     petSay({ text: '「' + shortText(u.text) + '」没跑成：' + (u.message || '不知道为啥'), ms: 6500, force: true });
-    if (engine) pushPetState(engine.push('remote', { state: 'error', message: '' }), { quiet: true });
+    const activity = { kind: 'custom', label: '「' + shortText(u.text) + '」失败', source: 'task', ttlMs: 8000 };
+    if (engine) pushPetState(engine.push('remote', { state: 'error', message: '', activity }), { quiet: true });
   }
   refreshTrayMenu();
 }
@@ -665,7 +680,7 @@ function startLoop() {
     if (n % 2 === 0) schedulerTick();
     if (engine) {
       const r = engine.tick();
-      if (r.changed) pushPetState(r);
+      if (r.changed || r.activityChanged) pushPetState(r);
     }
     // 主动开口的判定每秒一次就够，没必要跟着 100ms 的循环跑
     if (n % 10 === 0 && talker && proactiveOn() && !quietOn()) {

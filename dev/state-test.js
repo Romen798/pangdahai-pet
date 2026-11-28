@@ -131,6 +131,121 @@ check('干活时喂鱼干不打断，只放句话', () => {
   assert.ok(r.line.indexOf('吃') >= 0, '应说等会儿吃，实际：' + r.line);
 });
 
+/* ---------------- 活动层（activity） ---------------- */
+
+check('remote 带 activity -> 写进快照并标记变化', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  const r = e.push('remote', {
+    state: 'working', message: '',
+    activity: { kind: 'build', label: '正在构建', progress: 40, ttlMs: 60000 }
+  });
+  assert.strictEqual(r.activity.kind, 'build');
+  assert.strictEqual(r.activity.label, '正在构建');
+  assert.strictEqual(r.activity.progress, 40);
+  assert.strictEqual(r.activityChanged, true);
+});
+
+check('同一活动轮询刷新 -> 不重置 since，也不乱推变化', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  const r1 = e.push('remote', { state: 'working', activity: { kind: 'build', label: '构建中', ttlMs: 60000 } });
+  const since = r1.activity.since;
+  advance(2000);
+  const r2 = e.push('remote', { state: 'working', activity: { kind: 'build', label: '构建中', ttlMs: 60000 } });
+  assert.strictEqual(r2.activityChanged, false, '内容没变不该推');
+  assert.strictEqual(r2.activity.since, since, '持续时长不能从 0 重算');
+});
+
+check('活动内容变化 -> since 重置并标记变化', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'working', activity: { kind: 'build', label: '构建中', ttlMs: 60000 } });
+  advance(3000);
+  const r = e.push('remote', { state: 'working', activity: { kind: 'test', label: '跑测试', ttlMs: 60000 } });
+  assert.strictEqual(r.activityChanged, true);
+  assert.strictEqual(r.activity.kind, 'test');
+  assert.strictEqual(r.activity.since, now());
+});
+
+check('ttl 到期自动清空活动', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'working', activity: { kind: 'search', label: '检索', ttlMs: 10000 } });
+  advance(11000);
+  const r = e.tick();
+  assert.strictEqual(r.activity, null);
+  assert.strictEqual(r.activityChanged, true);
+});
+
+check('state 回 idle 30 秒后清空活动', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'idle', activity: { kind: 'code', label: '写代码', ttlMs: 600000 } });
+  advance(31000);
+  const r = e.tick();
+  assert.strictEqual(r.activity, null);
+  assert.strictEqual(r.activityChanged, true);
+});
+
+check('老远端包只有 state/message -> 不报错、活动为空', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  const r = e.push('remote', { state: 'working', message: '老接口' });
+  assert.strictEqual(r.state, 'working');
+  assert.strictEqual(r.activity, null);
+});
+
+check('未知 kind 落到 custom，空 label 视为清除', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  const r = e.push('remote', { state: 'working', activity: { kind: 'dance', label: '跳舞', ttlMs: 60000 } });
+  assert.strictEqual(r.activity.kind, 'custom');
+  const r2 = e.push('remote', { state: 'working', activity: { kind: 'idle' } });
+  assert.strictEqual(r2.activity, null);
+  assert.strictEqual(r2.activityChanged, true);
+});
+
+check('内容相同但 ttl 被改大 -> 不推变化，只续期', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'working', activity: { kind: 'focus', label: '专注', ttlMs: 10000 } });
+  advance(9000);
+  const r = e.push('remote', { state: 'working', activity: { kind: 'focus', label: '专注', ttlMs: 120000 } });
+  assert.strictEqual(r.activityChanged, false);
+  advance(5000);
+  const t = e.tick();
+  assert.ok(e.snapshot().activity, '续期后不应过期');
+  assert.strictEqual(t.activityChanged, false);
+});
+
+check('snapshot 带 stateSince，状态不变时保持、切换后更新', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('remote', { state: 'working' });
+  const since = e.snapshot().stateSince;
+  assert.strictEqual(since, t);
+  advance(2000);
+  assert.strictEqual(e.snapshot().stateSince, since, '状态没变，起点不能漂');
+  advance(2000);
+  e.push('remote', { state: 'happy' });
+  assert.strictEqual(e.snapshot().stateSince, t, '状态切换后起点应更新');
+});
+
+check('闹钟可以带活动，且只换徽标也给 activityChanged', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  e.push('poke', { zone: 'body' }); // 先进入 attention，让闹钟本身不产生 state 变化
+  advance(1000);
+  const r = e.push('alarm', { activity: { kind: 'done', label: '闹钟：喝水', ttlMs: 10000 } });
+  assert.strictEqual(r.state, 'attention');
+  assert.strictEqual(r.changed, false);
+  assert.strictEqual(r.activityChanged, true);
+  assert.strictEqual(r.activity.kind, 'done');
+  assert.strictEqual(r.activity.label, '闹钟：喝水');
+  assert.strictEqual(r.activity.source, 'local');
+});
+
 console.log('');
 console.log('---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 process.exit(fails.length ? 1 : 0);

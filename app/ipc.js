@@ -125,7 +125,13 @@ function registerIpc(ctx) {
       const tr = await tasker.submit(intent.text, taskCtx);
       if (tr.ok) {
         // 让她看起来在忙；任务汇报自己会说，所以静默推、不让 talker 再补一句
-        if (engine) pushPetState(engine.push('remote', { state: 'working', message: '' }), { quiet: true });
+        const activity = {
+          kind: 'wait',
+          label: '正在跑：' + shortText(intent.text, 16),
+          source: 'task',
+          ttlMs: 10 * 60000
+        };
+        if (engine) pushPetState(engine.push('remote', { state: 'working', message: '', activity }), { quiet: true });
         return {
           ok: true, task: true, id: tr.id,
           ack: '接了：「' + shortText(intent.text) + '」。跑完我叫你。'
