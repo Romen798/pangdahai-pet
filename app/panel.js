@@ -678,33 +678,76 @@ function renderLook(a) {
     });
   }
 
+  function lineMsg(text, bad) {
+    const msg = $('lineMsg');
+    if (!msg) return;
+    msg.className = bad ? 'lineMsg err' : 'lineMsg';
+    msg.textContent = text || '';
+  }
+
   function addLineFromPanel() {
     const hit = findLineScene();
     const input = $('lineInput');
-    const msg = $('lineMsg');
-    if (!hit || !input || !window.api.lineAdd) return;
-    const text = input.value.trim();
-    if (!text) {
-      if (msg) { msg.className = 'lineMsg err'; msg.textContent = '写一句再添加'; }
-      return;
-    }
-    window.api.lineAdd(hit.scope, hit.scene.key, text).then((r) => {
+    if (!hit || !input) return;
+    const texts = input.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    if (!texts.length) { lineMsg('写一句再添加', true); return; }
+    if (!window.api.lineAddMany && !window.api.lineAdd) return;
+    const req = window.api.lineAddMany
+      ? window.api.lineAddMany(hit.scope, hit.scene.key, texts)
+      : window.api.lineAdd(hit.scope, hit.scene.key, texts[0]);
+    req.then((r) => {
       if (r && r.ok) {
         lineCatalog = r.groups || lineCatalog;
         input.value = '';
         paintLineScenes();
-        if (msg) { msg.className = 'lineMsg'; msg.textContent = '加上了，下次她就可能这么说。'; }
-      } else if (msg) {
-        msg.className = 'lineMsg err';
-        msg.textContent = (r && r.error) || '没加上';
+        const added = Array.isArray(r.added) ? r.added.length : 1;
+        const rejected = Array.isArray(r.rejected) ? r.rejected : [];
+        lineMsg('加上了 ' + added + ' 句' + (rejected.length ? '；' + rejected.length + ' 句没加：' + rejected[0].error : '。'));
+      } else {
+        lineMsg((r && r.error) || '没加上', true);
       }
-    });
+    }).catch(() => lineMsg('没加上，稍后再试', true));
+  }
+
+  function exportLines() {
+    if (!window.api.lineExport) return;
+    const box = $('lineBackup');
+    window.api.lineExport().then((p) => {
+      if (!p || !p.customLines) { lineMsg('导出失败', true); return; }
+      const json = JSON.stringify(p, null, 2);
+      if (box) { box.value = json; box.focus(); box.select(); }
+      const done = () => lineMsg('导出了 ' + Object.keys(p.customLines).length + ' 组台词，已复制到剪贴板。');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(json).then(done).catch(() => lineMsg('已导出，下面文本框里可以直接复制。'));
+      } else {
+        lineMsg('已导出，下面文本框里可以直接复制。');
+      }
+    }).catch(() => lineMsg('导出失败', true));
+  }
+
+  function importLines() {
+    if (!window.api.lineImport) return;
+    const box = $('lineBackup');
+    const text = box ? box.value.trim() : '';
+    if (!text) { lineMsg('先把备份粘到下面文本框里', true); return; }
+    if (!window.confirm('导入会覆盖现在的台词库，继续吗？')) return;
+    window.api.lineImport(text).then((r) => {
+      if (r && r.ok) {
+        lineCatalog = r.groups || lineCatalog;
+        paintLineScenes();
+        lineMsg('导入了 ' + r.count + ' 句，覆盖了 ' + r.scopes + ' 组。');
+      } else {
+        lineMsg((r && r.error) || '导入失败', true);
+      }
+    }).catch(() => lineMsg('导入失败', true));
   }
 
   if ($('lineAddBtn')) $('lineAddBtn').addEventListener('click', addLineFromPanel);
   if ($('lineInput')) $('lineInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addLineFromPanel(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addLineFromPanel(); }
   });
+  if ($('lineExportBtn')) $('lineExportBtn').addEventListener('click', exportLines);
+  if ($('lineImportBtn')) $('lineImportBtn').addEventListener('click', importLines);
   if ($('lineScene')) $('lineScene').addEventListener('change', paintLineList);
 
   /* ---------- 启动 ---------- */
