@@ -177,15 +177,20 @@ function importPayload(input) {
   return { ok: true, map, count, scopes };
 }
 
-// 面板要的目录：场景 + 已经加过的句子
-function catalog(scenes, custom) {
+// 面板要的目录：场景 + 已经加过的句子 + 默认池（给「默认台词」折叠区用）
+function catalog(scenes, custom, defaults) {
   const c = normalizeMap(custom);
-  return scenes.map((s) => ({
-    key: s.key,
-    label: s.label,
-    hint: s.hint || '',
-    custom: (c[s.key] || []).slice()
-  }));
+  const d = defaults && typeof defaults === 'object' ? defaults : null;
+  return scenes.map((s) => {
+    const raw = d ? d[s.key] : (Array.isArray(s.defaults) ? s.defaults : []);
+    return {
+      key: s.key,
+      label: s.label,
+      hint: s.hint || '',
+      custom: (c[s.key] || []).slice(),
+      defaults: mergePool(raw, null)
+    };
+  });
 }
 
 exports.MAX_PER_SCENE = MAX_PER_SCENE;

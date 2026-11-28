@@ -625,22 +625,65 @@ function renderLook(a) {
     paintLineList();
   }
 
+  function lineSay(scope, scene, text) {
+    if (!window.api.lineSay) return;
+    window.api.lineSay(scope, scene, text).then((r) => {
+      if (r && r.ok) lineMsg('她说：' + r.text);
+      else lineMsg((r && r.error) || '这句说不出来', true);
+    }).catch(() => lineMsg('这句说不出来', true));
+  }
+
+  function paintDefaultList(hit) {
+    const box = $('lineDefaultList');
+    const sum = $('lineDefaultSummary');
+    if (!box) return;
+    box.textContent = '';
+    if (!hit) { if (sum) sum.textContent = '默认台词'; return; }
+    const list = Array.isArray(hit.scene.defaults) ? hit.scene.defaults : [];
+    if (sum) sum.textContent = '默认台词 · ' + list.length + ' 句';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lineEmpty';
+      empty.textContent = '这个场景没有登记默认句。';
+      box.appendChild(empty);
+      return;
+    }
+    list.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lineDefaultBtn';
+      b.textContent = t;
+      b.title = '点一下，让她试说这句';
+      b.addEventListener('click', () => lineSay(hit.scope, hit.scene.key, t));
+      box.appendChild(b);
+    });
+  }
+
   function paintLineList() {
     const box = $('lineList');
     if (!box) return;
     box.textContent = '';
     const hit = findLineScene();
-    if (!hit) return;
+    const title = $('lineCustomTitle');
+    if (title) title.textContent = hit ? '我加的 · ' + hit.scene.custom.length + '/8' : '我加的';
+    if (!hit) { paintDefaultList(null); return; }
     if (!hit.scene.custom.length) {
       const empty = document.createElement('div');
       empty.className = 'lineEmpty';
       empty.textContent = '这个场景还没有自定义，默认台词照常说。';
       box.appendChild(empty);
+      paintDefaultList(hit);
       return;
     }
     hit.scene.custom.forEach((t, idx) => {
       const chip = document.createElement('span');
       chip.className = 'lineChip';
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'linePlay';
+      play.textContent = '▶';
+      play.title = '试说这句';
+      play.addEventListener('click', () => lineSay(hit.scope, hit.scene.key, t));
       const label = document.createElement('span');
       label.textContent = t;
       const del = document.createElement('button');
@@ -650,21 +693,21 @@ function renderLook(a) {
       del.addEventListener('click', () => {
         if (!window.api.lineRemove) return;
         window.api.lineRemove(hit.scope, hit.scene.key, idx).then((r) => {
-          const msg = $('lineMsg');
           if (r && r.ok) {
             lineCatalog = r.groups || lineCatalog;
             paintLineScenes();
-            if (msg) { msg.className = 'lineMsg'; msg.textContent = '删掉了。'; }
-          } else if (msg) {
-            msg.className = 'lineMsg err';
-            msg.textContent = (r && r.error) || '没删掉';
+            lineMsg('删掉了。');
+          } else {
+            lineMsg((r && r.error) || '没删掉', true);
           }
         });
       });
+      chip.appendChild(play);
       chip.appendChild(label);
       chip.appendChild(del);
       box.appendChild(chip);
     });
+    paintDefaultList(hit);
   }
 
   function loadLines() {

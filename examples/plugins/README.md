@@ -112,12 +112,17 @@ ctx.panel.bars([{ label: '11-27', value: 3 }, { label: '11-28', value: 1 }]);
 
 ```js
 exports.LINE_SCENES = { start: '开始专注', complete: '完成一个' };   // 面板会列出这两个场景
+exports.LINES = {
+  start: ['开始专注。', '这 {min} 分钟归你。'],
+  complete: ['第 {n} 个番茄到手。']
+};   // 可选：面板「默认台词」会列出来，点一句能试说
 
-const line = ctx.lines.pick('start', ['开始专注。', '计时了。'], { min: 25 });
+const line = ctx.lines.pick('start', exports.LINES.start, { min: 25 });
 ctx.say(line, 4500);
 ```
 
 `LINE_SCENES` 的 key 就是 `pick` 的第一个参数；句子里的 `{min}`、`{n}` 这类占位符由插件传的第三个参数填。
+导出 `LINES` 不是必须的，但导出了面板才能把默认句列出来试听；不导出就只列场景。
 每个场景用户最多加 8 句、单句 60 字。
 
 ## 自带的两个真插件

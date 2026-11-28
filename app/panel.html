@@ -112,7 +112,11 @@
   .lineScene { margin-bottom: 8px; font-size: 12px; padding: 8px 12px; }
   .lineAddRow { display: flex; gap: 6px; margin-bottom: 6px; align-items: flex-end; }
   .lineAddRow input, .lineAddRow textarea { margin-bottom: 0; padding: 8px 10px; font-size: 12px; }
-  .lineAddRow textarea { flex: 1; min-height: 38px; max-height: 110px; resize: vertical; line-height: 1.45; }
+  .lineAddRow textarea {
+    flex: 1; min-height: 38px; max-height: 110px; resize: vertical; line-height: 1.45;
+    color: var(--text); background: var(--card2); border: 1px solid var(--line);
+    border-radius: 8px; font-family: inherit; outline: none;
+  }
   .lineAddRow button {
     flex: 0 0 auto; padding: 0 12px; height: 34px; font-size: 12px; font-family: inherit;
     color: var(--text); background: rgba(90,170,255,.14);
@@ -133,7 +137,15 @@
     font-size: 12px; line-height: 1; cursor: pointer;
   }
   .lineChip button:hover { color: #ff9c8a; }
+  .lineChip button.linePlay:hover { color: var(--accent); }
   .lineEmpty { font-size: 10px; color: var(--muted); }
+  .lineDefaultBtn {
+    padding: 4px 8px; font-size: 11px; line-height: 1.35; text-align: left; font-family: inherit;
+    color: var(--text); background: rgba(90,170,255,.07);
+    border: 1px dashed rgba(90,170,255,.32); border-radius: 8px; cursor: pointer;
+  }
+  .lineDefaultBtn:hover { background: rgba(90,170,255,.18); border-style: solid; }
+  .lineMore .lookHint { margin: 6px 0 0; }
   .lineMore { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
   .lineMore summary { font-size: 10px; color: var(--muted); cursor: pointer; user-select: none; }
   .lineMore[open] summary { margin-bottom: 6px; }
@@ -465,6 +477,11 @@
       <div class="lineMsg" id="lineMsg"></div>
       <div class="lineSection" id="lineCustomTitle">我加的</div>
       <div class="lineList" id="lineList"></div>
+      <details class="lineMore" id="lineDefaultBox">
+        <summary id="lineDefaultSummary">默认台词</summary>
+        <div class="lookHint">点一句，她当场说给你听；带 {n}、{min} 的会填示例值。</div>
+        <div class="lineList" id="lineDefaultList"></div>
+      </details>
       <details class="lineMore" id="lineBackupBox">
         <summary>备份 / 换机</summary>
         <div class="lookHint">导出整库成 JSON；把备份粘进来点导入，会覆盖现有台词。</div>
