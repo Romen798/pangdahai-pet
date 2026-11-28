@@ -229,6 +229,8 @@
     active.classList.remove('nudge');
     void active.offsetWidth;
     active.classList.add('nudge');
+    wagTail();
+    bubbles(2);
     setTimeout(() => active.classList.remove('nudge'), 950);
   }
 
@@ -303,8 +305,11 @@
       STATE_CLASSES.forEach((c) => shell.classList.remove(c));
       shell.classList.add('st-' + name);
       document.body.dataset.state = name;
-      // 高兴起来的时候喷一口水，跟 cheer 动作错开半拍
-      if (name === 'happy' && prev !== 'happy') setTimeout(spout, 160);
+      // 高兴起来的时候喷一口水，跟 cheer 动作错开半拍；嘴边再吐几个泡泡
+      if (name === 'happy' && prev !== 'happy') {
+        setTimeout(spout, 160);
+        setTimeout(() => bubbles(3), 300);
+      }
     }
     renderActivity(s.activity);
     // 台词由状态机给，避免"点什么都是同一句"；对话回复优先，锁住期间不让位
@@ -441,10 +446,78 @@
     }
   }
 
+  // 吐泡泡：从嘴边冒几颗，慢慢往上飘。纯装饰，不吃事件
+  function bubbles(n) {
+    if (!fx) return;
+    const count = n || 4;
+    const hold = !!window.__fxHold;
+    for (let i = 0; i < count; i++) {
+      const b = document.createElement('span');
+      b.className = 'bubbleDot';
+      const size = 7 + Math.random() * 5;
+      b.style.setProperty('--x', (46 + Math.random() * 8).toFixed(1) + '%');
+      b.style.setProperty('--y', (36 + Math.random() * 6).toFixed(1) + '%');
+      b.style.setProperty('--s', size.toFixed(1) + 'px');
+      b.style.setProperty('--dx', (Math.random() * 22 - 11).toFixed(0) + 'px');
+      b.style.setProperty('--rise', (-55 - Math.random() * 40).toFixed(0) + 'px');
+      b.style.setProperty('--dur', (1.4 + Math.random() * 0.7).toFixed(2) + 's');
+      b.style.animationDelay = (i * 0.06).toFixed(2) + 's';
+      fx.appendChild(b);
+      if (!hold) setTimeout(() => { if (b.parentNode) b.parentNode.removeChild(b); }, 2400 + i * 90);
+    }
+  }
+
+  // 尾巴拍一下水：贴着尾鳍的位置冒一圈水纹
+  function ripples(n) {
+    if (!fx) return;
+    const count = n || 1;
+    for (let i = 0; i < count; i++) {
+      const r = document.createElement('span');
+      r.className = 'ripple';
+      r.style.setProperty('--x', (76 + Math.random() * 10).toFixed(1) + '%');
+      r.style.setProperty('--y', (10 + Math.random() * 10).toFixed(1) + '%');
+      r.style.animationDelay = (i * 0.08).toFixed(2) + 's';
+      fx.appendChild(r);
+      setTimeout(() => { if (r.parentNode) r.parentNode.removeChild(r); }, 1000 + i * 80);
+    }
+  }
+
+  // 尾鳍快速摆三下：鼠标凑近、戳尾巴、游一下都走这里
+  let tailWagUntil = 0;
+  function wagTail(withRipple) {
+    if (Date.now() < tailWagUntil) return;
+    tailWagUntil = Date.now() + 900;
+    const tail = skinReady ? document.getElementById('tail') : document.querySelector('#petFallback .tail');
+    if (tail) {
+      tail.classList.remove('tail-wag');
+      void tail.offsetWidth;
+      tail.classList.add('tail-wag');
+      setTimeout(() => { if (tail) tail.classList.remove('tail-wag'); }, 1700);
+    }
+    if (withRipple) ripples(2);
+  }
+
+  // 投喂：一只小虾干从上面掉到嘴边，落地冒泡泡 + 爱心
+  function fishFood() {
+    if (!fx) return;
+    const f = document.createElement('span');
+    f.className = 'fishFood';
+    f.textContent = '🍤';
+    fx.appendChild(f);
+    setTimeout(() => {
+      if (!window.__fxHold && f.parentNode) f.parentNode.removeChild(f);
+      micro('squash');
+      bubbles(6);
+      wagTail();
+      hearts(3);
+    }, 820);
+  }
+
   /* ---------- 视线跟随 ---------- */
 
   let nearSince = 0;       // 光标什么时候开始停在她附近
   let lastPeekAt = 0;      // 上一次"抬头看你"的时间
+  let lastNearWagAt = 0;   // 上一次因为凑近而摆尾的时间，别一直抖
 
   on('onCursor', (p) => {
     if (!skinReady) return;
@@ -469,6 +542,10 @@
       if (now - lastPeekAt > 6000 && !dragging) {
         lastPeekAt = now;
         micro('peek');
+      }
+      if (now - lastNearWagAt > 5000 && !dragging) {
+        lastNearWagAt = now;
+        wagTail();
       }
     } else if (now - nearSince > 1800 && now - lastPeekAt > 20000 && !dragging) {
       // 停在她身上发呆：过一会儿再好奇一次，20 秒冷却
@@ -536,7 +613,9 @@
       // 摸哪儿反应不一样：头→抬头，肚子→弹一下，尾巴→摆尾
       const zone = zoneOf(e);
       micro(zone === 'head' ? 'peek' : (zone === 'tail' ? 'flick' : 'squash'));
-      if (zone === 'head') spout();
+      if (zone === 'head') { spout(); bubbles(2); }
+      else if (zone === 'tail') { wagTail(true); bubbles(3); }
+      else bubbles(4);
       // 立刻给基础反馈（不能等 IPC 往返），状态与台词交给状态机补
       if (api && typeof api.petEvent === 'function') call('petEvent', 'poke', { zone });
       else say(randomLine());
@@ -600,8 +679,9 @@
     const st = document.body.dataset.state || 'idle';
     if (st !== 'idle' && st !== 'sleepy' && st !== 'happy') return;
     if (Math.random() > 0.22) return;
-    // 闲着发一会儿呆，偶尔自己喷口水
+    // 闲着发一会儿呆，偶尔自己喷口水 / 吐个泡泡
     if (!(st === 'sleepy') && Math.random() < 0.18) spout();
+    if (st === 'idle' && Math.random() < 0.3) bubbles(1);
     const pool = st === 'sleepy' ? ['flick', 'flick', 'squash'] : ['peek', 'flick', 'squash'];
     micro(pool[Math.floor(Math.random() * pool.length)]);
   }, 8000);
@@ -620,7 +700,9 @@
   });
   on('onFx', (p) => {
     if (!p) return;
-    if (p.kind === 'hearts') hearts(p.count || 6);
+    if (p.kind === 'feed') fishFood();
+    else if (p.kind === 'hearts') hearts(p.count || 6);
+    else if (p.kind === 'bubbles') bubbles(p.count || 3);
   });
 
   on('onName', (p) => {

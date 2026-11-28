@@ -397,6 +397,69 @@
     16%  { opacity: 1; }
     100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -108px) scale(1.1); }
   }
+
+  /* ---------- 鱼的小动作：吐泡泡、拍尾、鱼食 ---------- */
+  .bubbleDot {
+    position: absolute;
+    left: var(--x, 50%); bottom: var(--y, 39%);
+    width: var(--s, 7px); height: var(--s, 7px);
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #fff 0 16%, rgba(225,246,255,.94) 42%, rgba(155,218,255,.5) 70%, rgba(120,190,255,.18) 100%);
+    border: 1px solid rgba(228,249,255,.82);
+    box-shadow: 0 0 8px rgba(150,225,255,.55), inset 0 0 4px rgba(255,255,255,.6);
+    opacity: 0;
+    pointer-events: none;
+    animation: bubbleUp var(--dur, 1.6s) ease-out forwards;
+    will-change: transform, opacity;
+  }
+  @keyframes bubbleUp {
+    0%   { opacity: 0; transform: translate(-50%, 0) scale(.45); }
+    14%  { opacity: .92; }
+    70%  { opacity: .68; }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), var(--rise, -92px)) scale(1.12); }
+  }
+
+  #tail.tail-wag { animation: tailWag .52s ease-in-out 3; }
+  #petFallback .tail.tail-wag { animation: tailWag .52s ease-in-out 3; }
+  @keyframes tailWag {
+    0%, 100% { transform: rotate(-3deg); }
+    30%      { transform: rotate(-13deg); }
+    68%      { transform: rotate(10deg); }
+  }
+
+  .ripple {
+    position: absolute;
+    left: var(--x, 78%); bottom: var(--y, 16%);
+    width: 26px; height: 16px;
+    border: 1.5px solid rgba(190,245,255,.8);
+    border-radius: 50%;
+    box-shadow: 0 0 8px rgba(140,220,255,.5), inset 0 0 6px rgba(200,245,255,.35);
+    opacity: 0;
+    pointer-events: none;
+    animation: rippleOut .8s ease-out forwards;
+  }
+  @keyframes rippleOut {
+    0%   { opacity: .75; transform: translate(-50%, 0) scale(.55); }
+    100% { opacity: 0; transform: translate(-50%, -7px) scale(2.3); }
+  }
+
+  .fishFood {
+    position: absolute;
+    left: 62%; top: 9%;
+    font-size: 18px;
+    line-height: 1;
+    opacity: 0;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.3));
+    animation: foodDrop .95s cubic-bezier(.3,.1,.6,1) forwards;
+    will-change: transform, opacity;
+  }
+  @keyframes foodDrop {
+    0%   { opacity: 0; transform: translate(calc(-50% + 10px), -18px) rotate(-28deg) scale(.65); }
+    18%  { opacity: 1; }
+    62%  { opacity: 1; transform: translate(calc(-50% - 28px), 166px) rotate(14deg) scale(1); }
+    100% { opacity: 0; transform: translate(calc(-50% - 30px), 172px) rotate(42deg) scale(.9); }
+  }
 </style>
 </head>
 <body>
