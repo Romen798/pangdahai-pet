@@ -434,6 +434,7 @@ function renderLook(a) {
     const age = $('stateAge');
     const line = $('actLine');
     const meta = $('actMeta');
+    const hist = $('actHistory');
     if (!dot || !name || !line) return;
 
     const snap = petSnap || {};
@@ -456,6 +457,22 @@ function renderLook(a) {
       meta.textContent = '';
       // 没有活动时，至少让人知道这个情绪已经持续了多久
       age.textContent = snap.stateSince ? ageText(Date.now() - snap.stateSince) : '';
+    }
+
+    if (hist) {
+      hist.textContent = '';
+      const items = Array.isArray(snap.history)
+        ? (a && a.label ? snap.history.slice(1, 4) : snap.history.slice(0, 3))
+        : [];
+      for (const h of items) {
+        if (!h || !h.label) continue;
+        const chip = document.createElement('span');
+        chip.className = 'actChip';
+        chip.textContent = h.label;
+        const src = SOURCE_TEXT[h.source] || h.source || '';
+        chip.title = [src, h.at ? ageText(Date.now() - h.at) + '前' : ''].filter(Boolean).join(' · ');
+        hist.appendChild(chip);
+      }
     }
   }
 
@@ -484,6 +501,24 @@ function renderLook(a) {
     paintNow();
   }
 
+  /* ---------- 插件：只列出装了什么，不提供开关 ---------- */
+
+  function paintPlugins() {
+    const el = $('pluginList');
+    if (!el || !window.api.pluginList) return;
+    window.api.pluginList().then((list) => {
+      if (!Array.isArray(list) || !list.length) {
+        el.textContent = '还没装插件';
+        return;
+      }
+      el.textContent = list.map((p) => {
+        const tag = p.status === 'active' ? p.permissions.join('/') : '没装上：' + p.error;
+        return p.name + ' ' + p.version + ' · ' + tag;
+      }).join('\n');
+      el.style.whiteSpace = 'pre-line';
+    }).catch(() => { el.textContent = '插件列表读不到'; });
+  }
+
   /* ---------- 启动 ---------- */
   window.api.getState().then((s) => {
     if (s && Array.isArray(s.alarms)) {
@@ -496,6 +531,7 @@ function renderLook(a) {
     paintName();
     paintPetStats();
     paintGameBest();
+    paintPlugins();
     loadLook();
     render();
     tickClock();

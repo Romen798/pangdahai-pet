@@ -246,6 +246,26 @@ check('闹钟可以带活动，且只换徽标也给 activityChanged', () => {
   assert.strictEqual(r.activity.source, 'local');
 });
 
+check('最近活动：新的在前、同活动续期不重复、最多 4 条', () => {
+  const e = new PetEngine({ now });
+  advance(5000);
+  const feed = (label) => {
+    e.push('remote', { state: 'working', activity: { kind: 'code', label, ttlMs: 60000 } });
+    advance(1000);
+  };
+  feed('写状态层');
+  feed('写测试');
+  feed('写测试'); // 同 label 续期，不应重复入历史
+  feed('跑测试');
+  feed('构建');
+  feed('发版');
+
+  const h = e.snapshot().history;
+  assert.strictEqual(h.length, 4, '只保留最近 4 条');
+  assert.deepStrictEqual(h.map((x) => x.label), ['发版', '构建', '跑测试', '写测试']);
+  assert.ok(h[0].at >= h[1].at, '新的在前');
+});
+
 console.log('');
 console.log('---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 process.exit(fails.length ? 1 : 0);

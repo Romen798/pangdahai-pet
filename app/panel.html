@@ -77,6 +77,20 @@
   .actLine { margin-top: 7px; font-size: 13px; line-height: 1.4; color: var(--text); }
   .actLine.empty-state { color: var(--dim); }
   .actMeta { margin-top: 4px; font-size: 10.5px; color: var(--dim); min-height: 13px; }
+  /* 「刚刚」：最近几条不同的活动，只做轻量提示，不抢「现在」 */
+  .actHistory { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .actHistory:empty { display: none; }
+  .actChip {
+    max-width: 100%;
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255,255,255,.04);
+    color: var(--dim);
+    font-size: 10px;
+    line-height: 1.4;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 
   /* 表单 */
   .card {
@@ -373,6 +387,12 @@
       </div>
       <div class="actLine empty-state" id="actLine">没在干什么</div>
       <div class="actMeta" id="actMeta"></div>
+      <div class="actHistory" id="actHistory" aria-label="刚刚做过"></div>
+    </div>
+
+    <div class="card">
+      <div class="formHead"><span>插件</span></div>
+      <div class="lookHint" id="pluginList">还没装插件</div>
     </div>
 
     <div class="card" id="lookCard">

@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('api', {
   onAppearance: (cb) => ipcRenderer.on('appearance', (e, a) => cb(a)),
   bridgeSetConfig: (cfg) => ipcRenderer.send('bridge:config', cfg),
   bridgeCheck: () => ipcRenderer.invoke('bridge:check'),
+  pluginList: () => ipcRenderer.invoke('plugin:list'),
   // 穿透由桌宠按"鼠标在不在她身上"自己喊；安静模式走现成的 setSetting
   petPassthrough: (ignore) => ipcRenderer.send('pet:passthrough', ignore),
   quit: () => ipcRenderer.send('app:quit')

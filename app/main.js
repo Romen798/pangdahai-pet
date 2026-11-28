@@ -11,10 +11,13 @@ const { listSkins, OUTFITS, normalizeSkin, normalizeOutfit } = require('./skins'
 const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
 const { HookServer } = require('./hookServer');
+const { PluginHost } = require('./plugins/host');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const DATA_FILE = path.join(app.getPath('userData'), 'data.json');
+// 插件目录：和 data.json 一起放在 userData，每个插件一个子目录 + manifest.json
+const PLUGIN_DIR = path.join(app.getPath('userData'), 'plugins');
 
 let petWin = null;
 let panelWin = null;
@@ -34,6 +37,7 @@ let talker = null;
 let lastPetState = null;
 let tasker = null;
 let hookServer = null;
+let pluginHost = null;
 
 let data = {
   alarms: [],
@@ -718,6 +722,24 @@ function startLoop() {
   }, 100);
 }
 
+/* ---------------- 插件 ---------------- */
+
+// 装插件只在启动时做一次：目录里有什么就装什么，坏包记日志不进宿主。
+// 热插拔（面板里点「开/关」）是 M2 的事，这里先把入口留好。
+function initPlugins() {
+  pluginHost = new PluginHost({
+    pushPetState,
+    petSay,
+    log: (msg) => console.log('[plugin-host] ' + msg)
+  });
+  pluginHost.bind(engine);
+  try {
+    pluginHost.loadAll(PLUGIN_DIR);
+  } catch (e) {
+    console.log('[plugin-host] 扫描插件目录失败：' + e.message);
+  }
+}
+
 /* ---------------- 生命周期 ---------------- */
 
 const gotLock = app.requestSingleInstanceLock();
@@ -740,6 +762,7 @@ if (!gotLock) {
     initHooks();
     initChat();
     initTasker();
+    initPlugins();
   });
 
   app.on('window-all-closed', (e) => {
@@ -751,6 +774,7 @@ if (!gotLock) {
     if (bridge) bridge.stop();
     if (tasker) tasker.stop();
     if (hookServer) hookServer.stop();
+    if (pluginHost) pluginHost.unloadAll();
     if (engine) data.settings.mood = engine.snapshot().mood;
     saveData();
   });
@@ -829,7 +853,7 @@ function setClickThrough(on) {
 
 /* ---------------- IPC ---------------- */
 
-// 26 个频道的注册都搬进了 ipc.js（那次提交只搬不改）。
+// 频道注册都搬进了 ipc.js（那次提交只搬不改）。
 // 这里只把「能力」和「实时状态」交出去：
 //   能力 = 函数，直接传引用；
 //   状态 = getter，必须现取现用 —— 窗口随时会被创建或销毁，
@@ -854,6 +878,7 @@ registerIpc({
   get chatLog() { return chatLog; },
   get bridge() { return bridge; },
   get hookServer() { return hookServer; },
+  get pluginHost() { return pluginHost; },
   get dragState() { return dragState; },
   set dragState(v) { dragState = v; },
   set gameLine(v) { gameLine = v; }

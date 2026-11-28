@@ -115,6 +115,7 @@ class PetEngine {
     this.lastLineByState = {};
     // 活动层独立存在：state 换表情，activity 换头顶徽标，两者互不抢占
     this.activity = null;
+    this.history = [];
   }
 
   snapshot() {
@@ -130,7 +131,9 @@ class PetEngine {
         progress: this.activity.progress,
         source: this.activity.source,
         since: this.activity.since
-      } : null
+      } : null,
+      // 最近 4 条不一样的活动，给面板做「刚刚」；只留启动时间，不持久化
+      history: this.history.map((h) => Object.assign({}, h))
     };
   }
 
@@ -148,6 +151,7 @@ class PetEngine {
       since: changed || !prev ? this.now() : prev.since,
       expiresAt: this.now() + next.ttlMs
     });
+    if (changed) this._remember(this.activity);
     return { changed };
   }
 
@@ -155,6 +159,20 @@ class PetEngine {
     if (!this.activity) return false;
     this.activity = null;
     return true;
+  }
+
+  // 只记「换了活动」，同一活动续期不重复记；最多 4 条，新的在前
+  _remember(a) {
+    const last = this.history[0];
+    if (last && last.kind === a.kind && last.label === a.label) return;
+    this.history.unshift({
+      kind: a.kind,
+      label: a.label,
+      progress: a.progress,
+      source: a.source,
+      at: this.now()
+    });
+    if (this.history.length > 4) this.history.length = 4;
   }
 
   _line(state) {
@@ -244,6 +262,15 @@ class PetEngine {
       this.lastRemote = t;
       const r = this._set(next, payload.message || '', true);
       r.activityChanged = activityChanged;
+      return r;
+    }
+
+    // 插件：只动活动层，不碰表情。插件没有资格让鲸鱼换脸。
+    if (type === 'plugin') {
+      const r = Object.assign({ changed: false }, this.snapshot());
+      if (Object.prototype.hasOwnProperty.call(payload, 'activity')) {
+        r.activityChanged = this.setActivity(payload.activity, 'plugin').changed;
+      }
       return r;
     }
 

@@ -31,8 +31,32 @@ WorkBuddy 每次「开一轮 / 用工具 / 结束」时，把 Claude Code 格式
 
 ## 装
 
-1. 找到 WorkBuddy 的 hook 配置：`%USERPROFILE%\.workbuddy-ai\settings.json`（老版本是 `~/.workbuddy`）。
+### 自动（推荐）
+
+```powershell
+node tools\install-hooks.js --dry-run   # 先看要改什么
+node tools\install-hooks.js             # 写进 settings.json，自动备份
+```
+
+- 自动找 `~/.workbuddy-ai/settings.json` → `~/.workbuddy/settings.json` → `~/.codebuddy/settings.json`，用第一个存在的
+- 只加/删带 `hook-push` 标记的组，别人的 hook 原样保留；重复跑不会越加越多
+- 卸载：`node tools\install-hooks.js --uninstall`
+- 写完要重启 WorkBuddy 才会重新读配置
+
+hook 命令指向 `tools\hook-push.cmd`，它用桌宠自带的 Electron 当 Node，
+所以**不需要系统装 Node**：
+
+```bat
+set "ELECTRON_RUN_AS_NODE=1"
+"%LOCALAPPDATA%\DshPet\runtime\electron.exe" "%~dp0hook-push.js"
+exit /b 0
+```
+
+### 手工
+
+1. 找到 WorkBuddy 的 hook 配置：`%USERPROFILE%\.workbuddy\settings.json`（新版也可能在 `.workbuddy-ai`）。
 2. 在 `hooks` 里加（路径换成你的仓库位置）：
+
 
 ```json
 {
