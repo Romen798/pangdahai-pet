@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 // ctx 能拿到的能力，清单里只能申请这几个
-const PERMISSIONS = ['say', 'fx', 'activity', 'mood', 'storage', 'timer', 'window'];
+const PERMISSIONS = ['say', 'fx', 'activity', 'mood', 'storage', 'timer', 'window', 'commands'];
 
 const LIMITS = {
   manifestBytes: 32 * 1024,

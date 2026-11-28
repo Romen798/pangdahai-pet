@@ -10,10 +10,14 @@ const { probe } = require('./petProbe');
 const { listSkins, OUTFITS, normalizeSkin, normalizeOutfit } = require('./skins');
 const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
+const { HookServer } = require('./hookServer');
+const { PluginHost } = require('./plugins/host');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const DATA_FILE = path.join(app.getPath('userData'), 'data.json');
+// 插件目录：和 data.json 一起放在 userData，每个插件一个子目录 + manifest.json
+const PLUGIN_DIR = path.join(app.getPath('userData'), 'plugins');
 
 let petWin = null;
 let panelWin = null;
@@ -32,6 +36,8 @@ const chatLog = [];
 let talker = null;
 let lastPetState = null;
 let tasker = null;
+let hookServer = null;
+let pluginHost = null;
 
 let data = {
   alarms: [],
@@ -41,7 +47,9 @@ let data = {
     // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
     quiet: false, clickThrough: true
   },
-  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }
+  pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
+  // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
+  plugins: {}
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -64,6 +72,7 @@ function loadData() {
       if (!data.settings.outfit) data.settings.outfit = 'none';
       data.settings.petName = normalizeName(data.settings.petName);
       data.pet = Object.assign({ date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }, d.pet || {});
+      data.plugins = (d.plugins && typeof d.plugins === 'object' && !Array.isArray(d.plugins)) ? d.plugins : {};
     }
   } catch (e) { /* 首次运行没有文件 */ }
 }
@@ -472,6 +481,32 @@ function initBridge() {
   bridge.start();
 }
 
+/* ---------------- 本地 hook 接收器 ---------------- */
+
+// WorkBuddy 每轮会发 SessionStart / PreToolUse / Stop 这些事件，
+// 走这个只监听 127.0.0.1 的小服务比轮询 /feilu/state 快，也不受网络抖动影响。
+// 事件怎么翻译成状态全在 app/agents/registry.js，这里只把结果塞进状态机。
+function initHooks() {
+  const cfg = data.settings.hookServer || {};
+  if (cfg.enabled === false) return;
+  hookServer = new HookServer({
+    port: Number(cfg.port) || 7452,
+    token: String(cfg.token || ''),
+    onEvent: (m) => {
+      if (!engine) return;
+      pushPetState(engine.push('agent', {
+        state: m.state,
+        message: m.message,
+        activity: m.activity,
+        clearActivity: m.clearActivity,
+        source: (m.activity && m.activity.source) || 'workbuddy'
+      }), { quiet: true });
+    },
+    log: (m) => console.warn('[hook] ' + m)
+  });
+  hookServer.start();
+}
+
 function setBridgeEnabled(on) {
   data.settings.bridge = Object.assign({}, data.settings.bridge || {}, { enabled: !!on });
   saveData();
@@ -690,6 +725,26 @@ function startLoop() {
   }, 100);
 }
 
+/* ---------------- 插件 ---------------- */
+
+// 装插件只在启动时做一次：目录里有什么就装什么，坏包记日志不进宿主。
+// 热插拔（面板里点「开/关」）是 M2 的事，这里先把入口留好。
+function initPlugins() {
+  pluginHost = new PluginHost({
+    pushPetState,
+    petSay,
+    log: (msg) => console.log('[plugin-host] ' + msg),
+    storeGet: (id) => (data.plugins && data.plugins[id]) || {},
+    storeSet: (id, obj) => { data.plugins[id] = obj; saveData(); }
+  });
+  pluginHost.bind(engine);
+  try {
+    pluginHost.loadAll(PLUGIN_DIR);
+  } catch (e) {
+    console.log('[plugin-host] 扫描插件目录失败：' + e.message);
+  }
+}
+
 /* ---------------- 生命周期 ---------------- */
 
 const gotLock = app.requestSingleInstanceLock();
@@ -709,8 +764,10 @@ if (!gotLock) {
     buildTray();
     startLoop();
     initBridge();
+    initHooks();
     initChat();
     initTasker();
+    initPlugins();
   });
 
   app.on('window-all-closed', (e) => {
@@ -721,6 +778,8 @@ if (!gotLock) {
   app.on('before-quit', () => {
     if (bridge) bridge.stop();
     if (tasker) tasker.stop();
+    if (hookServer) hookServer.stop();
+    if (pluginHost) pluginHost.unloadAll();
     if (engine) data.settings.mood = engine.snapshot().mood;
     saveData();
   });
@@ -799,7 +858,7 @@ function setClickThrough(on) {
 
 /* ---------------- IPC ---------------- */
 
-// 26 个频道的注册都搬进了 ipc.js（那次提交只搬不改）。
+// 频道注册都搬进了 ipc.js（那次提交只搬不改）。
 // 这里只把「能力」和「实时状态」交出去：
 //   能力 = 函数，直接传引用；
 //   状态 = getter，必须现取现用 —— 窗口随时会被创建或销毁，
@@ -823,6 +882,8 @@ registerIpc({
   get talker() { return talker; },
   get chatLog() { return chatLog; },
   get bridge() { return bridge; },
+  get hookServer() { return hookServer; },
+  get pluginHost() { return pluginHost; },
   get dragState() { return dragState; },
   set dragState(v) { dragState = v; },
   set gameLine(v) { gameLine = v; }

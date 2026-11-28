@@ -159,7 +159,248 @@ check('scanPlugins：好坏混装不抛错，坏包连同原因一起列出', ()
   assert.ok(list.every((p) => p.ok || p.errors.length > 0), '坏包必须带原因');
 });
 
-fs.rmSync(tmp, { recursive: true, force: true });
+/* ================= 宿主：加载 / 受限 ctx / 出错不拖垮桌宠 ================= */
+
+const { PluginHost, PLUGIN_LABEL_MAX, RATE_PER_MIN } = require('../app/plugins/host');
+const { PetEngine } = require('../app/petState');
+
+const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-host-'));
+let clock = 1000000;
+const pushed = [];
+const said = [];
+function newHost(store) {
+  const engine = new PetEngine({ now: () => clock });
+  const box = store || {};
+  const host = new PluginHost({
+    pushPetState: (r, o) => pushed.push({ r, o }),
+    petSay: (l) => said.push(l),
+    now: () => clock,
+    storeGet: (id) => box[id] || {},
+    storeSet: (id, obj) => { box[id] = obj; }
+  });
+  host.bind(engine);
+  return { host, engine, box };
+}
+function write(dirName, manifest, code) {
+  const dir = path.join(tmp2, dirName);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(dir, 'index.js'), code);
+  return dir;
+}
+
+check('合法插件：activate 拿到 ctx，只看见申请过的能力', () => {
+  const dir = write('ok-plugin', good({ id: 'hello', permissions: ['say', 'activity'] }),
+    'exports.activate = (ctx) => { global.__ctx = ctx; return { deactivate() { global.__off = true; } }; };');
+  const { host } = newHost();
+  const r = host.load(dir);
+  assert.strictEqual(r.ok, true, r.errors && r.errors.join(';'));
+  assert.strictEqual(global.__ctx.id, 'hello');
+  assert.strictEqual(typeof global.__ctx.say, 'function');
+  assert.strictEqual(typeof global.__ctx.activity.set, 'function');
+  assert.strictEqual(global.__ctx.storage, undefined, '没申请的能力不能出现在 ctx 上');
+  assert.strictEqual(host.list().length, 1);
+  assert.strictEqual(host.list()[0].status, 'active');
+  assert.strictEqual(host.unload('hello'), true);
+  assert.strictEqual(global.__off, true, '卸载要调 deactivate');
+  assert.strictEqual(host.list().length, 0);
+});
+
+check('没申请 activity 的插件：ctx.activity 不存在', () => {
+  const dir = write('say-only', good({ id: 'say-only', permissions: ['say'] }),
+    'exports.activate = (ctx) => { global.__c2 = ctx; };');
+  const { host } = newHost();
+  assert.strictEqual(host.load(dir).ok, true);
+  assert.strictEqual(global.__c2.activity, undefined);
+  assert.strictEqual(typeof global.__c2.say, 'function');
+});
+
+check('申请了宿主还没实现的能力：拒绝加载，并说明是哪项', () => {
+  const dir = write('want-window', good({ id: 'want-window', permissions: ['window'] }), 'exports.activate = () => {};');
+  const { host } = newHost();
+  const r = host.load(dir);
+  assert.strictEqual(r.ok, false);
+  assert.ok(r.errors[0].includes('window'), r.errors[0]);
+  assert.strictEqual(host.list().length, 0);
+});
+
+check('activate 抛错：标记 failed，宿主不炸，别的插件照常', () => {
+  const bad = write('boom', good({ id: 'boom', permissions: ['say'] }), 'exports.activate = () => { throw new Error("我不会写插件"); };');
+  const ok = write('fine', good({ id: 'fine', permissions: ['say'] }), 'exports.activate = () => {};');
+  const { host } = newHost();
+  assert.strictEqual(host.load(bad).ok, false);
+  assert.strictEqual(host.load(ok).ok, true);
+  const st = host.list().map((p) => p.id + ':' + p.status).sort();
+  assert.deepStrictEqual(st, ['boom:failed', 'fine:active']);
+});
+
+check('入口没导出 activate：算失败', () => {
+  const dir = write('noapi', good({ id: 'noapi', permissions: ['say'] }), 'module.exports = { hello: 1 };');
+  const { host } = newHost();
+  const r = host.load(dir);
+  assert.strictEqual(r.ok, false);
+  assert.ok(r.errors[0].includes('activate'));
+});
+
+check('activity.set：写进活动层，来源钉死为 plugin，表情不变', () => {
+  const dir = write('act', good({ id: 'act', permissions: ['activity'] }),
+    'exports.activate = (ctx) => { global.__c3 = ctx; };');
+  const { host, engine } = newHost();
+  host.load(dir);
+  assert.strictEqual(global.__c3.activity.set({ kind: 'focus', label: '专注中', progress: 30 }), true);
+  assert.strictEqual(engine.activity.label, '专注中');
+  assert.strictEqual(engine.activity.kind, 'focus');
+  assert.strictEqual(engine.activity.progress, 30);
+  assert.strictEqual(engine.activity.source, 'plugin', '插件改不了来源');
+  assert.strictEqual(engine.state, 'idle', '插件没有资格让鲸鱼换脸');
+  assert.ok(pushed.length >= 1 && pushed[pushed.length - 1].o.quiet === true, '插件活动要静默推');
+  // 插件硬塞 source 也没用
+  global.__c3.activity.set({ kind: '什么玩意', label: 'x', source: 'workbuddy' });
+  assert.strictEqual(engine.activity.kind, 'custom', '未知 kind 落到 custom');
+  assert.strictEqual(engine.activity.source, 'plugin');
+});
+
+check('activity.set：文字超长截断，空文字拒收', () => {
+  const dir = write('act2', good({ id: 'act2', permissions: ['activity'] }),
+    'exports.activate = (ctx) => { global.__c4 = ctx; };');
+  const { host, engine } = newHost();
+  host.load(dir);
+  assert.strictEqual(global.__c4.activity.set({ label: '很'.repeat(80) }), true);
+  assert.strictEqual(engine.activity.label.length, PLUGIN_LABEL_MAX);
+  assert.strictEqual(global.__c4.activity.set({ label: '   ' }), false);
+  assert.strictEqual(global.__c4.activity.set(null), false);
+});
+
+check('限流：一分钟内超过 ' + RATE_PER_MIN + ' 次的调用被丢掉', () => {
+  const dir = write('spam', good({ id: 'spam', permissions: ['activity'] }),
+    'exports.activate = (ctx) => { global.__c5 = ctx; };');
+  const { host } = newHost();
+  host.load(dir);
+  let okCount = 0;
+  for (let i = 0; i < RATE_PER_MIN + 5; i++) if (global.__c5.activity.set({ label: 'n' + i })) okCount++;
+  assert.strictEqual(okCount, RATE_PER_MIN);
+  clock += 61000;   // 过一分钟又恢复
+  assert.strictEqual(global.__c5.activity.set({ label: 'again' }), true);
+});
+
+check('卸载时清掉插件挂的活动', () => {
+  const dir = write('tmp-act', good({ id: 'tmp-act', permissions: ['activity'] }),
+    'exports.activate = (ctx) => { ctx.activity.set({ label: "临时" }); };');
+  const { host, engine } = newHost();
+  host.load(dir);
+  assert.ok(engine.activity);
+  host.unload('tmp-act');
+  assert.strictEqual(engine.activity, null);
+});
+
+check('say：没申请就调不到；申请了长度和时长都被卡', () => {
+  const dir = write('talky', good({ id: 'talky', permissions: ['say'] }),
+    'exports.activate = (ctx) => { ctx.say("你好呀".repeat(30), 999999); ctx.say(""); };');
+  const { host } = newHost();
+  const before = said.length;
+  host.load(dir);
+  assert.strictEqual(said.length, before + 1, '空文字不该说');
+  assert.strictEqual(said[before].text.length, 60);
+  assert.strictEqual(said[before].ms, 8000, '时长上限 8 秒');
+  assert.strictEqual(said[before].force, false, '插件不能强闯安静模式');
+});
+
+check('同一 id 重复加载：第二份不覆盖第一份', () => {
+  const dir = write('dup', good({ id: 'dup', permissions: ['say'] }), 'exports.activate = () => {};');
+  const { host } = newHost();
+  assert.strictEqual(host.load(dir).ok, true);
+  assert.strictEqual(host.load(dir).ok, false);
+  assert.strictEqual(host.list().length, 1);
+});
+
+check('commands：插件注册按钮，面板能列出来', () => {
+  const dir = write('cmd', good({ id: 'cmd', permissions: ['commands'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.commands.register("start", "开始", () => "ok");' +
+    '  ctx.commands.register("stop", "停止", () => { throw new Error("不想停"); });' +
+    '};');
+  const { host } = newHost();
+  assert.strictEqual(host.load(dir).ok, true);
+  const p = host.list()[0];
+  assert.deepStrictEqual(p.commands, [{ id: 'start', label: '开始' }, { id: 'stop', label: '停止' }]);
+  assert.deepStrictEqual(host.invoke('cmd', 'start'), { ok: true, result: 'ok' });
+  const bad = host.invoke('cmd', 'stop');
+  assert.strictEqual(bad.ok, false);
+  assert.ok(bad.error.includes('不想停'));
+});
+
+check('commands：坏 id / 超 6 个 / 不存在的能力都会失败', () => {
+  const dir = write('cmdbad', good({ id: 'cmdbad', permissions: ['commands'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.commands.register("Bad ID", "x", () => {});' +
+    '  for (let i = 0; i < 7; i++) ctx.commands.register("c" + i, "按钮" + i, () => {});' +
+    '  ctx.storage = true;' +
+    '};');
+  const { host } = newHost();
+  host.load(dir);
+  assert.strictEqual(host.list()[0].commands.length, 6, '最多 6 个');
+  assert.strictEqual(host.invoke('cmdbad', 'nope').ok, false);
+  assert.strictEqual(host.invoke('没有这个插件', 'x').ok, false);
+});
+
+check('storage：写完能读回来，重启后还在（同一个抽屉）', () => {
+  const dir = write('kv', good({ id: 'kv', permissions: ['storage'] }),
+    'exports.activate = (ctx) => {' +
+    '  global.__ctx = ctx;' +
+    '  ctx.storage.set("count", { n: 3 });' +
+    '};');
+  const box = {};
+  const h1 = newHost(box);
+  assert.strictEqual(h1.host.load(dir).ok, true);
+  assert.deepStrictEqual(box.kv, { count: { n: 3 } });
+
+  const h2 = newHost(box);
+  h2.host.load(dir);
+  assert.deepStrictEqual(global.__ctx.storage.get('count'), { n: 3 }, '新宿主读得到上一次的');
+  assert.strictEqual(global.__ctx.storage.get('missing', '默认'), '默认');
+});
+
+check('storage：坏 key、超大值、超 2KB 总量都写不进去', () => {
+  const dir = write('kvbad', good({ id: 'kvbad', permissions: ['storage'] }),
+    'exports.activate = (ctx) => {' +
+    '  ctx.storage.set("Bad Key", 1);' +
+    '  ctx.storage.set("big", "x".repeat(900));' +
+    '  for (let i = 0; i < 10; i++) ctx.storage.set("k" + i, "y".repeat(300));' +
+    '};');
+  const box = {};
+  const { host } = newHost(box);
+  host.load(dir);
+  const saved = box.kvbad || {};
+  assert.ok(!('big' in saved), '超长值不写');
+  assert.ok(!Object.keys(saved).some((k) => k === 'Bad Key'), '坏 key 不写');
+  assert.ok(Object.keys(saved).length <= 6, '总量卡在 2KB，只进了 ' + Object.keys(saved).length + ' 个');
+  assert.ok(JSON.stringify(saved).length <= 2048, '抽屉不超 2KB');
+});
+
+check('storage：没申请就没有这个抽屉', () => {
+  const dir = write('kvno', good({ id: 'kvno', permissions: ['say'] }), 'exports.activate = (ctx) => { global.__ctx = ctx; };');
+  const { host } = newHost();
+  host.load(dir);
+  assert.strictEqual(global.__ctx.storage, undefined);
+});
+
+check('番茄钟插件：清单合法，挂五个按钮，能存计时', () => {
+  const dir = path.join(ROOT, 'plugins', 'focus-timer');
+  const r = mod.readManifest(dir, { hostVersion: '1.0.0' });
+  assert.strictEqual(r.ok, true, r.errors.join(';'));
+  assert.deepStrictEqual(r.manifest.permissions, ['activity', 'say', 'commands', 'storage']);
+  const box = {};
+  const { host } = newHost(box);
+  const l = host.load(dir);
+  assert.strictEqual(l.ok, true, l.errors && l.errors.join(';'));
+  assert.deepStrictEqual(host.list()[0].commands.map((c) => c.id), ['start25', 'start15', 'start45', 'stop', 'skip']);
+  assert.deepStrictEqual(host.invoke('focus-timer', 'start15'), { ok: true, result: '开始专注 15 分钟' });
+  assert.ok(box['focus-timer'] && box['focus-timer'].session, '计时立刻落盘');
+  assert.strictEqual(box['focus-timer'].session.v, 1);
+  host.unload('focus-timer');   // 插件开的是真 interval，用完必须关掉
+});
+
+fs.rmSync(tmp2, { recursive: true, force: true });
 
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 if (fails.length) { console.log(fails.join('\n')); process.exit(1); }

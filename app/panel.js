@@ -501,6 +501,48 @@ function renderLook(a) {
     paintNow();
   }
 
+  /* ---------- 插件：只列出装了什么，不提供开关 ---------- */
+
+  function paintPlugins() {
+    const el = $('pluginList');
+    if (!el || !window.api.pluginList) return;
+    window.api.pluginList().then((list) => {
+      el.textContent = '';
+      el.style.whiteSpace = 'normal';
+      if (!Array.isArray(list) || !list.length) {
+        el.textContent = '还没装插件';
+        return;
+      }
+      list.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'pluginRow';
+        const name = document.createElement('div');
+        name.className = 'pluginName';
+        name.textContent = p.name + ' ' + p.version;
+        const tag = document.createElement('div');
+        tag.className = 'pluginTag';
+        tag.textContent = p.status === 'active' ? p.permissions.join(' / ') : '没装上：' + p.error;
+        row.appendChild(name);
+        row.appendChild(tag);
+        // 插件注册的按钮：面板替它调，成功后让插件自己刷徽标
+        (p.commands || []).forEach((c) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'actChip';
+          btn.textContent = c.label;
+          btn.addEventListener('click', () => {
+            if (!window.api.pluginCommand) return;
+            window.api.pluginCommand(p.id, c.id).then((r) => {
+              if (r && r.ok === false) tag.textContent = '没跑起来：' + r.error;
+            });
+          });
+          row.appendChild(btn);
+        });
+        el.appendChild(row);
+      });
+    }).catch(() => { el.textContent = '插件列表读不到'; });
+  }
+
   /* ---------- 启动 ---------- */
   window.api.getState().then((s) => {
     if (s && Array.isArray(s.alarms)) {
@@ -513,6 +555,7 @@ function renderLook(a) {
     paintName();
     paintPetStats();
     paintGameBest();
+    paintPlugins();
     loadLook();
     render();
     tickClock();
