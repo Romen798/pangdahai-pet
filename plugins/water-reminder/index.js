@@ -24,6 +24,29 @@ const dateKey = (t) => {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
 
+// 台词：每个场景轮着来，同一句不连着出现两次
+const LINES = {
+  due: ['该喝水了：{today}', '喝口水吧，{today}', '杯子空了吧？{today}', '起来接个水：{today}', '咕嘟咕嘟。{today}'],
+  drink: ['记上了，{today}', '咕嘟。{today}', '喝了。{today}', '好，{today}'],
+  goal: ['今天的目标喝够了：{ml} ml。剩下的随缘。', '{ml} ml，达标！今天水灵灵的。', '目标完成，{ml} ml。可以去夸自己了。'],
+  snooze: ['好，10 分钟后再喊你。', '行，10 分钟后见。', '先忙你的，10 分钟后我再提。'],
+  hello: ['喝水提醒装好了，{min} 分钟喊你一次。', '我会每 {min} 分钟提醒你喝水。', '以后 {min} 分钟一杯水，我盯着。']
+};
+
+function makePicker() {
+  const last = {};
+  return (kind, args) => {
+    const pool = LINES[kind];
+    if (!pool || !pool.length) return '';
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && i === last[kind]) i = (i + 1) % pool.length;
+    last[kind] = i;
+    return pool[i].replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
+  };
+}
+
+const helloLine = makePicker();
+
 function createReminder(deps) {
   const now = deps.now || (() => Date.now());
   const setTimer = deps.setInterval || ((fn, ms) => setInterval(fn, ms));
@@ -33,6 +56,7 @@ function createReminder(deps) {
   const say = deps.say || (() => {});
   const activity = deps.activity || { set: () => false, clear: () => {} };
   const panel = deps.panel || { bars: () => false };
+  const line = makePicker();
 
   const s = {
     date: '',
@@ -120,9 +144,9 @@ function createReminder(deps) {
       if (s.ml >= c.goalMl && !s.celebrated) {
         s.celebrated = true;
         save();
-        say('今天的目标喝够了：' + s.ml + ' ml。剩下的随缘。', 6000);
+        say(line('goal', { ml: s.ml }), 6000);
       } else {
-        say('记上了，' + cupsText(), 5000);
+        say(line('drink', { today: cupsText() }), 5000);
       }
       activity.clear();
     }
@@ -145,7 +169,7 @@ function createReminder(deps) {
     s.lastAt = t;
     s.snoozeUntil = 0;
     save();
-    say('该喝水了：' + cupsText(), 6000);
+    say(line('due', { today: cupsText() }), 6000);
     activity.set({ kind: 'wait', label: '喝水 ' + s.ml + '/' + c.goalMl + ' ml', ttlMs: 60000 });
   }
 
@@ -154,7 +178,7 @@ function createReminder(deps) {
     s.snoozeUntil = now() + SNOOZE_MS;
     s.lastAt = now();
     save();
-    return '好，10 分钟后再喊你';
+    return line('snooze');
   }
 
   function today() {
@@ -181,6 +205,7 @@ function createReminder(deps) {
 }
 
 exports._createReminder = createReminder;
+exports.LINES = LINES;
 
 exports.activate = function (ctx) {
   const num = (key, fallback) => {
@@ -209,7 +234,7 @@ exports.activate = function (ctx) {
     else if (key === 'goalMl') ctx.say('今天目标 ' + value + ' ml，慢慢来。', 4500);
   });
 
-  if (r.firstRun) ctx.say('喝水提醒装好了，' + num('intervalMin', 60) + ' 分钟喊你一次。', 5000);
+  if (r.firstRun) ctx.say(helloLine('hello', { min: num('intervalMin', 60) }), 5000);
   r.start();
 
   return {
