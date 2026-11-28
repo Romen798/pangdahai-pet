@@ -24,19 +24,11 @@ jobs:
       - name: 检查 JS 语法
         run: |
           set -e
-          for f in app/*.js dev/*.js plugin/feilu-boss/index.js; do
+          # 只查仓库里跟踪的 .js 文件：node_modules 天然排除，新增子目录不用再改这里
+          git ls-files -z "*.js" | while IFS= read -r -d "" f; do
             echo "check $f"
             node --check "$f"
           done
 
-      - name: 状态机测试
-        run: node dev/state-test.js
-
-      - name: 改名测试
-        run: node dev/name-test.js
-
-      - name: 吃小鱼规则测试
-        run: node dev/fish-test.js
-
-      - name: 皮肤扫描测试
-        run: node dev/skins-test.js
+      - name: 纯逻辑单测
+        run: cd app && npm test
