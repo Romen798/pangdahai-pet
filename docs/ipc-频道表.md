@@ -1,6 +1,6 @@
 # IPC 频道表（契约）
 
-> 冻结于 `main @ ddb9f90`：IPC 注册已从 `main.js` 抽到 `app/ipc.js` 的 `registerIpc(ctx)`。
+> 冻结于 `main @ 2b6aa1d`：IPC 注册已从 `main.js` 抽到 `app/ipc.js` 的 `registerIpc(ctx)`。
 > 本表是**契约**。改频道 = 改本表，三处必须同时改：`app/ipc.js`、`app/preload.js`、`dev/ipc-test.js`。
 
 ## 0. 四条铁律
@@ -12,7 +12,7 @@
 
 ---
 
-## 1. 渲染端 → 主进程（26 条）
+## 1. 渲染端 → 主进程（27 条）
 
 `invoke` 有返回值，自动 await；`send` 单向，拿不到结果也不该需要。
 
@@ -25,7 +25,8 @@
 | `setting:set` | send | `(k: string, v: any)` | 无 | `panel.js` |
 
 - `state:get` 会先跑 `ensurePetDay()`，跨天时顺手做日切，调用方不用自己判断日期。
-- `setting:set` 的特殊键：`autoStart` 会调用 `app.setLoginItemSettings`；写完一律 `saveData()` + 刷托盘 + 通知面板 `state:changed`。
+- `setting:set` 的特殊键：`autoStart` 会调用 `app.setLoginItemSettings`；`quiet` / `clickThrough` 走单独分支（除了落盘，还要通知桌宠并立刻重设窗口穿透）；其余键写完一律 `saveData()` + 刷托盘 + 通知面板 `state:changed`。
+- 为什么 `quiet` / `clickThrough` 不新开频道：铁律第 4 条不许加前缀。它们本质就是设置项，多两个频道只是多两份契约。
 
 ### 1.2 桌宠
 
@@ -86,10 +87,16 @@
 | `panel:open` | send | 无 | 无 | `pet.js` |
 | `panel:close` | send | 无 | 无 | `panel.js` |
 | `pet:context` | send | 无 | 无 | `pet.js` |
+| `pet:passthrough` | send | `ignore: boolean` | 无 | `pet.js`（每次 `mousemove`） |
 | `pet:hide` | send | 无 | 无 | **无调用方（死接口）** |
 
 - `drag:start` 记下光标与窗口的基准点，`drag:end` 把窗口位置写回 `settings.petX/petY` 并落盘。**必须成对发**，只发 `start` 会导致下次拖动偏移。
 - `pet:context` 弹的是**托盘菜单**，不是新菜单，位置由系统决定。
+- `pet:passthrough` 是条高频频道（鼠标每动一下都可能发），语义是「我这个窗口要不要让开」：
+  - `true` = 整体穿透并带 `forward: true`，把 `mousemove` 转发给渲染端——少了 `forward`，穿透后就再也收不到事件，桌宠变成点不动的贴图；
+  - `false` = 恢复交互，否则点不到她；
+  - 用户把 `settings.clickThrough` 关掉时，主进程**忽略**一切 `true`，强设 `false`。否则渲染端还在喊，这个开关就关不掉。
+  - 渲染端用「鼠标坐标是否落在 `.stage` 的矩形内（内缩一成，避开透明四角）」判断，不是像素级 alpha；宁可多让一点，也不要截走桌面上的点击。
 
 ### 1.7 响铃与退出
 
@@ -106,7 +113,7 @@
 
 ## 2. 主进程 → 渲染端（广播）
 
-这些不在 26 条里（不需要处理器），但**同样属于契约**：改载荷等于改界面。
+这些不在 27 条里（不需要处理器），但**同样属于契约**：改载荷等于改界面。
 
 | 频道 | 载荷 | 发给 | 时机 |
 |---|---|---|---|
@@ -138,7 +145,7 @@
 | `dragState` | getter + 可写 | 拖动基准点 |
 | `gameLine` | 可写 | 小游戏结算台词，避免重复算 |
 
-函数（按引用传，不走 getter）：`saveData` `ensurePetDay` `petSay` `pushPetState` `sendFx` `feedPet` `refreshTrayMenu` `petName` `applyPetName` `openGame` `openPanel` `dismissRing` `currentAppearance` `setAppearance` `syncChatConfig` `shortText`
+函数（按引用传，不走 getter）：`saveData` `ensurePetDay` `petSay` `pushPetState` `sendFx` `feedPet` `refreshTrayMenu` `petName` `applyPetName` `openGame` `openPanel` `dismissRing` `currentAppearance` `setAppearance` `setBridgeEnabled` `syncChatConfig` `shortText` `setQuiet` `setClickThrough`
 
 ---
 

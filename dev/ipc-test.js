@@ -61,14 +61,15 @@ const EXPECT = {
   on: [
     'state:set', 'setting:set', 'appearance:set', 'bridge:config',
     'drag:start', 'drag:end', 'panel:open', 'panel:close', 'pet:hide', 'pet:context',
+    'pet:passthrough',
     'ring:snooze', 'ring:dismiss', 'game:close', 'app:quit'
   ]
 };
 
-check('main.js 能加载，且注册了 26 个频道', () => {
+check('main.js 能加载，且注册了 27 个频道', () => {
   require('../app/main.js');
   assert.strictEqual(Object.keys(handled).length, 12, 'handle 数量不对');
-  assert.strictEqual(Object.keys(listed).length, 14, 'on 数量不对');
+  assert.strictEqual(Object.keys(listed).length, 15, 'on 数量不对');
 });
 
 check('handle 频道与契约表一致', () => {
@@ -131,6 +132,60 @@ check('窗口不在时，窗口类频道不崩', () => {
   listed['ring:dismiss'](e);
   listed['pet:hide'](e);
   listed['pet:context'](e);
+  // 穿透是最吵的一个：鼠标每动一下都可能触发，窗口没了也不能崩
+  listed['pet:passthrough'](e, true);
+  listed['pet:passthrough'](e, false);
+});
+
+check('setting:set 对 quiet / clickThrough 走特判，照样落盘', () => {
+  listed['setting:set'](e, 'quiet', true);
+  assert.strictEqual(data().settings.quiet, true);
+  listed['setting:set'](e, 'quiet', false);
+  assert.strictEqual(data().settings.quiet, false);
+
+  listed['setting:set'](e, 'clickThrough', false);
+  assert.strictEqual(data().settings.clickThrough, false);
+  listed['setting:set'](e, 'clickThrough', true);
+  assert.strictEqual(data().settings.clickThrough, true);
+});
+
+check('state:get 里带着这两个新设置的默认值', () => {
+  const r = handled['state:get'](e);
+  assert.strictEqual(typeof r.settings.quiet, 'boolean');
+  assert.strictEqual(r.settings.quiet, false);
+  assert.strictEqual(r.settings.clickThrough, true, '点击穿透应当默认开启');
+});
+
+/* ---------- 穿透开关的真实行为 ---------- */
+// 注意：这一段会重新调 registerIpc，把 handled/listed 覆盖掉，所以必须放在最后。
+
+check('关掉点击穿透后，渲染端怎么喊都不许再穿透', () => {
+  const calls = [];
+  const win = {
+    isDestroyed: () => false,
+    setIgnoreMouseEvents: (on, opt) => calls.push([on, opt])
+  };
+  const ctx = { data: { settings: { clickThrough: true } }, get petWin() { return win; } };
+  const noop = () => {};
+  ['saveData', 'ensurePetDay', 'petSay', 'pushPetState', 'sendFx', 'feedPet', 'refreshTrayMenu',
+    'petName', 'applyPetName', 'openGame', 'openPanel', 'dismissRing', 'currentAppearance',
+    'setAppearance', 'setBridgeEnabled', 'syncChatConfig', 'shortText', 'setQuiet', 'setClickThrough'
+  ].forEach((k) => { ctx[k] = noop; });
+
+  require('../app/ipc').registerIpc(ctx);
+  const pass = listed['pet:passthrough'];
+  assert.ok(pass, 'pet:passthrough 没注册上');
+
+  // 开着时：鼠标离开她 → 穿透并转发移动事件（forward 少了就再也收不到 mousemove）
+  pass(e, true);
+  assert.deepStrictEqual(calls.pop(), [true, { forward: true }]);
+  // 鼠标到她身上 → 恢复交互，否则点不动
+  pass(e, false);
+  assert.deepStrictEqual(calls.pop(), [false, { forward: false }]);
+  // 用户在面板/托盘关掉这个功能 → 渲染端还在喊也一律不穿透
+  ctx.data.settings.clickThrough = false;
+  pass(e, true);
+  assert.deepStrictEqual(calls.pop(), [false, undefined], '关掉后仍然穿透，用户会点不到桌宠');
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

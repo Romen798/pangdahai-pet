@@ -35,7 +35,12 @@ let tasker = null;
 
 let data = {
   alarms: [],
-  settings: { mute: false, autoStart: false, petX: null, petY: null, skin: 'whale', outfit: 'none', petName: DEFAULT_NAME },
+  settings: {
+    mute: false, autoStart: false, petX: null, petY: null,
+    skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
+    // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
+    quiet: false, clickThrough: true
+  },
   pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 }
 };
 
@@ -49,7 +54,11 @@ function loadData() {
     const d = JSON.parse(raw);
     if (d && Array.isArray(d.alarms)) {
       data.alarms = d.alarms;
-      data.settings = Object.assign({ mute: false, autoStart: false, petX: null, petY: null, skin: 'whale', outfit: 'none', petName: DEFAULT_NAME }, d.settings || {});
+      data.settings = Object.assign({
+        mute: false, autoStart: false, petX: null, petY: null,
+        skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
+        quiet: false, clickThrough: true
+      }, d.settings || {});
       // 老存档没有皮肤字段：默认给鲸尾（用户当前选的那套），以后换成别的不受影响
       if (!data.settings.skin) data.settings.skin = 'whale';
       if (!data.settings.outfit) data.settings.outfit = 'none';
@@ -104,8 +113,11 @@ function pushPetState(result, opts) {
 }
 
 // 主动开口：不改变状态，只加一句话（可选配一个小动作）
+// 安静模式下只放行 force 的：那是用户动作的直接反馈、任务汇报、闹钟提醒，
+// 不放行就变成"点她没反应"；状态机自己找话的那些一律吞掉。
 function petSay(line) {
   if (!line || !line.text || !petWin) return;
+  if (quietOn() && !line.force) return;
   try {
     petWin.webContents.send('pet:say', {
       text: line.text,
@@ -221,6 +233,8 @@ function createPet() {
   petWin.loadFile('pet.html');
   petWin.once('ready-to-show', () => {
     petWin.show();
+    // 先整体穿透，等渲染端报"鼠标在她身上"再恢复交互
+    applyClickThrough();
     applyPetName();
     if (engine) {
       try { petWin.webContents.send('pet:state', Object.assign({ changed: true }, engine.snapshot())); } catch (e) { /* 忽略 */ }
@@ -577,6 +591,18 @@ function refreshTrayMenu() {
       checked: data.settings.proactive !== false,
       click: (it) => { data.settings.proactive = !!it.checked; saveData(); refreshTrayMenu(); }
     },
+    {
+      label: '安静模式（不主动说话、不做小动作）',
+      type: 'checkbox',
+      checked: quietOn(),
+      click: (it) => setQuiet(it.checked)
+    },
+    {
+      label: '点击穿透（空白处不挡后面的窗口）',
+      type: 'checkbox',
+      checked: clickThroughOn(),
+      click: (it) => setClickThrough(it.checked)
+    },
     { type: 'separator' },
     {
       label: '静音',
@@ -642,7 +668,7 @@ function startLoop() {
       if (r.changed) pushPetState(r);
     }
     // 主动开口的判定每秒一次就够，没必要跟着 100ms 的循环跑
-    if (n % 10 === 0 && talker && proactiveOn()) {
+    if (n % 10 === 0 && talker && proactiveOn() && !quietOn()) {
       const line = talker.tick(engine ? engine.snapshot() : null);
       if (line) petSay(line);
     }
@@ -708,6 +734,54 @@ function setAppearance(patch) {
   if (refreshTrayMenu) refreshTrayMenu();
 }
 
+/* ---------------- 不打扰：安静模式 与 点击穿透 ---------------- */
+
+// 两件事分开，但都是"她别碍事"：
+//   quiet        不主动说话、不做装饰性小动作；闹钟照响（那是用户自己设的）
+//   clickThrough 窗口透明区域不挡住下面的窗口，只在鼠标落到她身上时才吃事件
+
+function quietOn() {
+  return !!data.settings.quiet;
+}
+
+function clickThroughOn() {
+  return data.settings.clickThrough !== false;
+}
+
+// ignore=true 时整个窗口穿透，并且必须带 forward —— 靠它把 mousemove 转发给
+// 渲染端，渲染端才知道"鼠标是不是游到她身上了"，再喊一声把交互恢复。
+// 少了 forward，穿透之后就再也收不到事件，桌宠会变成一张点不动的贴图。
+function applyClickThrough(ignore) {
+  if (!petWin || petWin.isDestroyed()) return;
+  const on = ignore === undefined ? clickThroughOn() : !!ignore;
+  try { petWin.setIgnoreMouseEvents(on, { forward: on }); } catch (e) { /* 窗口正在销毁 */ }
+}
+
+// 面板要画开关，桌宠要决定做不做命中检测，两边都得知道。
+// 复用 state:changed 而不是新开一条广播：频道前缀就那么几组，多一条就多一份契约。
+function broadcastQuiet() {
+  [petWin, panelWin].forEach((w) => {
+    if (!w || w.isDestroyed()) return;
+    try { w.webContents.send('state:changed'); } catch (e) { /* 忽略 */ }
+  });
+}
+
+function setQuiet(on) {
+  data.settings.quiet = !!on;
+  saveData();
+  broadcastQuiet();
+  refreshTrayMenu();
+}
+
+function setClickThrough(on) {
+  data.settings.clickThrough = !!on;
+  saveData();
+  // 关掉时立刻恢复交互；打开时立刻按新设置重设一遍（此刻鼠标多半不在她身上）
+  applyClickThrough();
+  broadcastQuiet();
+  refreshTrayMenu();
+}
+
 /* ---------------- IPC ---------------- */
 
 // 26 个频道的注册都搬进了 ipc.js（那次提交只搬不改）。
@@ -721,6 +795,7 @@ registerIpc({
   refreshTrayMenu, petName, applyPetName,
   openGame, openPanel, dismissRing,
   currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText,
+  setQuiet, setClickThrough, broadcastQuiet,
 
   get data() { return data; },
   get petWin() { return petWin; },
