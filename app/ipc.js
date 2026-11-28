@@ -295,6 +295,11 @@ function registerIpc(ctx) {
         petWin.setPosition(fixed.x, fixed.y);
         b = petWin.getBounds();
       }
+      // 贴边就吸附并安排自动收起；拖远了自动解除
+      if (ctx.applyDock) {
+        const docked = ctx.applyDock(b);
+        if (docked) b = docked;
+      }
       data.settings.petX = b.x;
       data.settings.petY = b.y;
       saveData();
