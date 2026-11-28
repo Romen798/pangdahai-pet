@@ -203,6 +203,12 @@ exports.activate = function (ctx) {
   ctx.commands.register('snooze', '延后 10 分', () => r.snooze());
   ctx.commands.register('today', '今日', () => r.today());
 
+  ctx.settings.onChange((key, value) => {
+    if (key === 'intervalMin') ctx.say('好，每 ' + value + ' 分钟提醒你一次。', 4500);
+    else if (key === 'cupMl') ctx.say('一杯按 ' + value + ' ml 算。', 4500);
+    else if (key === 'goalMl') ctx.say('今天目标 ' + value + ' ml，慢慢来。', 4500);
+  });
+
   if (r.firstRun) ctx.say('喝水提醒装好了，' + num('intervalMin', 60) + ' 分钟喊你一次。', 5000);
   r.start();
 
