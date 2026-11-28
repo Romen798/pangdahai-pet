@@ -585,6 +585,128 @@ function renderLook(a) {
     }).catch(() => { el.textContent = '插件列表读不到'; });
   }
 
+  /* ---------- 台词库 ---------- */
+  let lineCatalog = [];
+
+  function splitScene() {
+    const sel = $('lineScene');
+    const v = (sel && sel.value) || '';
+    const i = v.indexOf('|');
+    if (i < 0) return null;
+    return { scope: v.slice(0, i), key: v.slice(i + 1) };
+  }
+
+  function findLineScene() {
+    const at = splitScene();
+    if (!at) return null;
+    const g = lineCatalog.find((x) => x.scope === at.scope);
+    if (!g) return null;
+    const s = g.scenes.find((x) => x.key === at.key);
+    return s ? { group: g, scene: s, scope: at.scope } : null;
+  }
+
+  function paintLineScenes() {
+    const sel = $('lineScene');
+    if (!sel) return;
+    const cur = sel.value;
+    sel.textContent = '';
+    lineCatalog.forEach((g) => {
+      const og = document.createElement('optgroup');
+      og.label = g.title;
+      g.scenes.forEach((s) => {
+        const o = document.createElement('option');
+        o.value = g.scope + '|' + s.key;
+        o.textContent = s.label;
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+    if (cur && Array.from(sel.options).some((o) => o.value === cur)) sel.value = cur;
+    paintLineList();
+  }
+
+  function paintLineList() {
+    const box = $('lineList');
+    if (!box) return;
+    box.textContent = '';
+    const hit = findLineScene();
+    if (!hit) return;
+    if (!hit.scene.custom.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lineEmpty';
+      empty.textContent = '这个场景还没有自定义，默认台词照常说。';
+      box.appendChild(empty);
+      return;
+    }
+    hit.scene.custom.forEach((t, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'lineChip';
+      const label = document.createElement('span');
+      label.textContent = t;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = '×';
+      del.title = '删掉这句';
+      del.addEventListener('click', () => {
+        if (!window.api.lineRemove) return;
+        window.api.lineRemove(hit.scope, hit.scene.key, idx).then((r) => {
+          const msg = $('lineMsg');
+          if (r && r.ok) {
+            lineCatalog = r.groups || lineCatalog;
+            paintLineScenes();
+            if (msg) { msg.className = 'lineMsg'; msg.textContent = '删掉了。'; }
+          } else if (msg) {
+            msg.className = 'lineMsg err';
+            msg.textContent = (r && r.error) || '没删掉';
+          }
+        });
+      });
+      chip.appendChild(label);
+      chip.appendChild(del);
+      box.appendChild(chip);
+    });
+  }
+
+  function loadLines() {
+    if (!window.api.lineCatalog) return;
+    window.api.lineCatalog().then((g) => {
+      lineCatalog = Array.isArray(g) ? g : [];
+      paintLineScenes();
+    }).catch(() => {
+      const msg = $('lineMsg');
+      if (msg) { msg.className = 'lineMsg err'; msg.textContent = '台词目录读不到'; }
+    });
+  }
+
+  function addLineFromPanel() {
+    const hit = findLineScene();
+    const input = $('lineInput');
+    const msg = $('lineMsg');
+    if (!hit || !input || !window.api.lineAdd) return;
+    const text = input.value.trim();
+    if (!text) {
+      if (msg) { msg.className = 'lineMsg err'; msg.textContent = '写一句再添加'; }
+      return;
+    }
+    window.api.lineAdd(hit.scope, hit.scene.key, text).then((r) => {
+      if (r && r.ok) {
+        lineCatalog = r.groups || lineCatalog;
+        input.value = '';
+        paintLineScenes();
+        if (msg) { msg.className = 'lineMsg'; msg.textContent = '加上了，下次她就可能这么说。'; }
+      } else if (msg) {
+        msg.className = 'lineMsg err';
+        msg.textContent = (r && r.error) || '没加上';
+      }
+    });
+  }
+
+  if ($('lineAddBtn')) $('lineAddBtn').addEventListener('click', addLineFromPanel);
+  if ($('lineInput')) $('lineInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addLineFromPanel(); }
+  });
+  if ($('lineScene')) $('lineScene').addEventListener('change', paintLineList);
+
   /* ---------- 启动 ---------- */
   window.api.getState().then((s) => {
     if (s && Array.isArray(s.alarms)) {
@@ -599,6 +721,7 @@ function renderLook(a) {
     paintGameBest();
     paintPlugins();
     loadLook();
+    loadLines();
     render();
     tickClock();
   });

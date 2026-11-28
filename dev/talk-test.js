@@ -134,5 +134,14 @@ check('同一类台词不连着重复', () => {
   assert.notStrictEqual(a.text, b.text, '两次 done 不该是同一句');
 });
 
+check('自定义主动台词混进池子，默认句照常在', () => {
+  const CUSTOM = ['我自己写的干完了'];
+  const w = make(15, 0, { customLines: { done: CUSTOM } });
+  const seen = [];
+  for (let i = 0; i < 30; i++) { w.advance(60000); seen.push(w.t._emit('done', w.clock).text); }
+  assert.ok(seen.some((x) => CUSTOM.indexOf(x) >= 0), '30 次都没轮到自定义句');
+  assert.ok(seen.every((x) => POOLS.done.indexOf(x) >= 0 || CUSTOM.indexOf(x) >= 0), '出现了池子外的句子');
+});
+
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
 if (fails.length) { console.log(fails.join('\n')); process.exit(1); }
