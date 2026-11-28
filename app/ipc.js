@@ -15,6 +15,7 @@ const { buildContext } = require('./petContext');
 const { classify } = require('./petIntent');
 const { probe } = require('./petProbe');
 const { startDrag, clampToWorkArea } = require('./drag');
+const { PET_SCENES, TALK_SCENES, catalog, addLine, removeLine } = require('./lines');
 
 const SKIN_DIR = path.join(__dirname, 'assets', 'skin');
 
@@ -265,6 +266,61 @@ function registerIpc(ctx) {
     const host = ctx.pluginHost;
     if (!host) return { ok: false, error: '插件宿主没起来' };
     return host.setSetting(String(id || ''), String(key || ''), value);
+  });
+
+  /* ---------------- 自定义台词 ---------------- */
+
+  // 目录：本体 9 个场景、主动开口 5 个、每个插件自己声明的场景
+  function lineGroups() {
+    const custom = ctx.data.customLines || {};
+    const groups = [
+      { scope: 'pet', title: '本体反应', scenes: catalog(PET_SCENES, custom.pet) },
+      { scope: 'talk', title: '主动开口', scenes: catalog(TALK_SCENES, custom.talk) }
+    ];
+    const host = ctx.pluginHost;
+    if (host && typeof host.lineScenes === 'function') {
+      for (const g of host.lineScenes()) {
+        groups.push({ scope: g.id, title: g.title, scenes: catalog(g.scenes, custom[g.id]) });
+      }
+    }
+    return groups;
+  }
+
+  function findScene(groups, scope, scene) {
+    const g = groups.find((x) => x.scope === scope);
+    if (!g) return null;
+    return g.scenes.find((s) => s.key === scene) || null;
+  }
+
+  ipcMain.handle('lines:catalog', () => lineGroups());
+
+  ipcMain.handle('lines:add', (e, scope, scene, text) => {
+    const groups = lineGroups();
+    if (!findScene(groups, String(scope), String(scene))) return { ok: false, error: '没有这个场景' };
+    const key = String(scope);
+    const cur = (ctx.data.customLines || {})[key] || {};
+    const r = addLine(cur, String(scene), text);
+    if (!r.ok) return r;
+    ctx.data.customLines[key] = r.map;
+    // 本体/主动开口是长驻对象，换了新 map 要同步过去；插件每次说话都现读 data，不用刷
+    if (key === 'pet' && ctx.engine) ctx.engine.customLines = r.map;
+    if (key === 'talk' && ctx.talker) ctx.talker.customLines = r.map;
+    saveData();
+    return { ok: true, text: r.text, groups: lineGroups() };
+  });
+
+  ipcMain.handle('lines:remove', (e, scope, scene, index) => {
+    const groups = lineGroups();
+    if (!findScene(groups, String(scope), String(scene))) return { ok: false, error: '没有这个场景' };
+    const key = String(scope);
+    const cur = (ctx.data.customLines || {})[key] || {};
+    const r = removeLine(cur, String(scene), index);
+    if (!r.ok) return r;
+    ctx.data.customLines[key] = r.map;
+    if (key === 'pet' && ctx.engine) ctx.engine.customLines = r.map;
+    if (key === 'talk' && ctx.talker) ctx.talker.customLines = r.map;
+    saveData();
+    return { ok: true, groups: lineGroups() };
   });
 
   /* ---------------- 窗口拖动与开关 ---------------- */

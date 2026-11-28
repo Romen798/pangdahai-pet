@@ -41,6 +41,7 @@ const ACTIVITY_KINDS = [
 const ACTIVITY_TTL_DEFAULT_MS = 30000;   // 没带 ttl 时 30 秒过期
 const ACTIVITY_TTL_MAX_MS = 10 * 60000;  // 上限 10 分钟，防僵尸状态
 const ACTIVITY_IDLE_CLEAR_MS = 30000;    // 情绪回 idle 30 秒后清空活动
+const { mergePool } = require('./lines');
 
 const LINES = {
   attention: ['在呢。', '有事说事。', '戳我干嘛。', '哎。', '别戳腰，痒。'],
@@ -117,6 +118,8 @@ class PetEngine {
     this.lastTick = this.now();
     this.streak = 0;
     this.lastLineByState = {};
+    // 用户自己在面板里加的词：{ 场景: [句子] }，跟默认池混着用
+    this.customLines = (opts.customLines && typeof opts.customLines === 'object') ? opts.customLines : {};
     // 活动层独立存在：state 换表情，activity 换头顶徽标，两者互不抢占
     this.activity = null;
     this.history = [];
@@ -180,8 +183,8 @@ class PetEngine {
   }
 
   _line(state) {
-    const pool = LINES[state];
-    if (!pool || !pool.length) return '';
+    const pool = mergePool(LINES[state], this.customLines[state]);
+    if (!pool.length) return '';
     let i = Math.floor(Math.random() * pool.length);
     if (pool.length > 1 && i === this.lastLineByState[state]) i = (i + 1) % pool.length;
     this.lastLineByState[state] = i;
