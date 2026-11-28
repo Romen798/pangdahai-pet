@@ -1,10 +1,14 @@
 {
   "id": "focus-timer",
   "name": "番茄钟",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "host": "1.x",
-  "description": "25/15/45 分钟专注 + 5 分钟休息，重启后接着倒计时，记今日番茄数",
+  "description": "自己填专注/休息时长，今日番茄数，近 7 天小柱图，重启续跑",
   "author": "Romen798",
-  "permissions": ["activity", "say", "commands", "storage"],
+  "permissions": ["activity", "say", "commands", "storage", "settings"],
+  "settings": [
+    { "key": "focusMin", "label": "专注分钟", "type": "number", "min": 1, "max": 120, "default": 25 },
+    { "key": "breakMin", "label": "休息分钟", "type": "number", "min": 1, "max": 60, "default": 5 }
+  ],
   "entry": "index.js"
 }

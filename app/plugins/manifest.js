@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 // ctx 能拿到的能力，清单里只能申请这几个
-const PERMISSIONS = ['say', 'fx', 'activity', 'mood', 'storage', 'timer', 'window', 'commands'];
+const PERMISSIONS = ['say', 'fx', 'activity', 'mood', 'storage', 'timer', 'window', 'commands', 'settings'];
 
 const LIMITS = {
   manifestBytes: 32 * 1024,
@@ -122,7 +122,40 @@ function validate(raw, opts) {
     warnings.push('description 超过 ' + LIMITS.descLen + ' 个字，面板里会被截断');
   }
 
-  const known = ['id', 'name', 'version', 'host', 'permissions', 'entry', 'panelCard', 'description', 'author'];
+  // 设置项：面板自动画成数字输入框，宿主负责校验和存
+  let settings = [];
+  if (raw.settings !== undefined && raw.settings !== null) {
+    if (!Array.isArray(raw.settings)) errors.push('settings 应该是数组，例如 [{ "key": "focusMin", "label": "专注", "min": 1, "max": 120, "default": 25 }]');
+    else if (raw.settings.length > 4) errors.push('一个插件最多 4 个设置项，现在有 ' + raw.settings.length + ' 个');
+    else {
+      const keys = [];
+      raw.settings.forEach((s, i) => {
+        const no = '第 ' + (i + 1) + ' 个设置项';
+        const n0 = errors.length;
+        if (!isPlainObject(s)) { errors.push(no + '应该是一个对象'); return; }
+        const key = String(s.key == null ? '' : s.key).trim();
+        if (!/^[a-z][a-zA-Z0-9-]{0,31}$/.test(key)) errors.push(no + '的 key 只能用小写字母开头，后面可跟字母/数字/短横线（现在是「' + key + '」）');
+        else if (keys.indexOf(key) >= 0) errors.push('设置 key「' + key + '」重复了');
+        else keys.push(key);
+        const label = String(s.label == null ? '' : s.label).trim();
+        if (!label) errors.push(no + '缺少 label（面板上显示的名字）');
+        else if (label.length > 8) errors.push(no + '的 label 不要超过 8 个字');
+        if (s.type !== undefined && s.type !== 'number') errors.push(no + '的 type 目前只支持 number');
+        const min = Number(s.min);
+        const max = Number(s.max);
+        const def = Number(s.default);
+        if (!Number.isFinite(min) || !Number.isFinite(max)) errors.push(no + '的 min/max 必须是数字');
+        else if (max <= min) errors.push(no + '的 max 要大于 min');
+        else if (max - min > 10000) errors.push(no + '的范围太大（最多 10000）');
+        if (!Number.isFinite(def)) errors.push(no + '的 default 必须是数字');
+        else if (Number.isFinite(min) && Number.isFinite(max) && (def < min || def > max)) errors.push(no + '的 default 要落在 min–max 之间');
+        if (errors.length > n0) return;
+        settings.push({ key, label, min, max, default: def });
+      });
+    }
+  }
+
+  const known = ['id', 'name', 'version', 'host', 'permissions', 'entry', 'panelCard', 'settings', 'description', 'author'];
   const extra = Object.keys(raw).filter((k) => known.indexOf(k) < 0);
   if (extra.length) warnings.push('这些字段宿主不认识，会被忽略：' + extra.join('、'));
 
@@ -135,7 +168,8 @@ function validate(raw, opts) {
     author: String(raw.author == null ? '' : raw.author).trim(),
     permissions,
     entry: String(entry).trim(),
-    panelCard
+    panelCard,
+    settings
   };
 
   return { ok: errors.length === 0, errors, warnings, manifest };
