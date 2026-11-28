@@ -168,10 +168,11 @@ const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-host-'));
 let clock = 1000000;
 const pushed = [];
 const said = [];
-function newHost(store, cfgStore) {
+function newHost(store, cfgStore, lineStore) {
   const engine = new PetEngine({ now: () => clock });
   const box = store || {};
   const cfg = cfgStore || {};
+  const lines = lineStore || {};
   const host = new PluginHost({
     pushPetState: (r, o) => pushed.push({ r, o }),
     petSay: (l) => said.push(l),
@@ -179,7 +180,8 @@ function newHost(store, cfgStore) {
     storeGet: (id) => box[id] || {},
     storeSet: (id, obj) => { box[id] = obj; },
     settingsGet: (id) => cfg[id] || {},
-    settingsSet: (id, obj) => { cfg[id] = obj; }
+    settingsSet: (id, obj) => { cfg[id] = obj; },
+    linesGet: (id, scene) => (lines[id] || {})[scene] || []
   });
   host.bind(engine);
   return { host, engine, box, cfg };
@@ -207,6 +209,23 @@ check('合法插件：activate 拿到 ctx，只看见申请过的能力', () => 
   assert.strictEqual(host.unload('hello'), true);
   assert.strictEqual(global.__off, true, '卸载要调 deactivate');
   assert.strictEqual(host.list().length, 0);
+});
+
+check('台词池：默认句和用户自定义混着取，场景能被面板列出来', () => {
+  const dir = write('line-plugin', good({ id: 'line-p', permissions: ['say'] }),
+    "exports.LINE_SCENES = { start: '开始', done: '完成' };\nexports.activate = (ctx) => { global.__lp = ctx; };");
+  const { host } = newHost(null, null, { 'line-p': { start: ['用户写的这句'] } });
+  assert.strictEqual(host.load(dir).ok, true);
+  const got = [];
+  for (let i = 0; i < 20; i++) got.push(global.__lp.lines.pick('start', ['默认这句'], {}));
+  assert.ok(got.indexOf('用户写的这句') >= 0, '20 次都没轮到自定义句：' + got.join('|'));
+  assert.ok(got.every((t) => t === '默认这句' || t === '用户写的这句'));
+  assert.strictEqual(global.__lp.lines.pick('done', ['第 {n} 个完成'], { n: 3 }), '第 3 个完成');
+  const meta = host.lineScenes();
+  assert.strictEqual(meta.length, 1);
+  assert.strictEqual(meta[0].id, 'line-p');
+  assert.deepStrictEqual(meta[0].scenes.map((s) => s.key), ['start', 'done']);
+  assert.strictEqual(meta[0].scenes[0].label, '开始');
 });
 
 check('没申请 activity 的插件：ctx.activity 不存在', () => {
