@@ -29,6 +29,29 @@ const dateKey = (t) => {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
 
+// 台词：每个场景 3 句轮着来，同一句不连着出现两次
+const LINES = {
+  start: ['开始专注，我不吵你。', '计时了，手机扣过去。', '这 {min} 分钟归你一个人。', '开工。我替你盯着表。'],
+  complete: ['🍅 第 {n} 个番茄到手，起来走走。', '🍅 专注完成！这是今天的第 {n} 个。', '🍅 {n} 个了，休息 {min} 分钟，别看屏幕。', '🍅 这轮坐得住，第 {n} 个番茄。'],
+  breakEnd: ['休息结束，回来继续。', '够了，回来吧，下一个番茄。', '活动完了？该坐回去了。', '时间到，接着来。'],
+  skipFocus: ['这轮跳过了，不算数，直接休息。', '行吧，这轮不算，歇会儿。', '跳了。下一个认真点。'],
+  stopFocus: ['专注停了。', '停了，想好了再开。', '行，先停。表我收着。'],
+  stopBreak: ['休息不歇了？那就开工。', '休息提前结束。']
+};
+
+// 简单的轮换器：随机挑，但避开上一句；{n}/{min} 用 args 填
+function makePicker() {
+  const last = {};
+  return (kind, args) => {
+    const pool = LINES[kind];
+    if (!pool || !pool.length) return '';
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && i === last[kind]) i = (i + 1) % pool.length;
+    last[kind] = i;
+    return pool[i].replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m));
+  };
+}
+
 /**
  * 会话逻辑抽出来，方便用假时钟测：不直接依赖 Date.now / setInterval。
  * @param {object} deps {activity, panel, say, now, setInterval, clearInterval, storage, config}
@@ -40,6 +63,7 @@ function createSession(deps) {
   const store = deps.storage || { get: () => null, set: () => false };
   const cfg = deps.config || (() => ({ focusMin: 25, breakMin: 5 }));
   const panel = deps.panel || { bars: () => false };
+  const line = makePicker();
 
   const s = {
     phase: null,          // null | 'focus' | 'break'
@@ -133,7 +157,7 @@ function createSession(deps) {
 
   function completeFocus() {
     addDone();
-    deps.say('🍅 第 ' + s.doneToday + ' 个专注完成，休息 ' + cfg().breakMin + ' 分钟。', 8000);
+    deps.say(line('complete', { n: s.doneToday, min: cfg().breakMin }), 8000);
     enter('break');
   }
 
@@ -142,7 +166,7 @@ function createSession(deps) {
     const t = now();
     if (t - s.startedAt >= s.duration) {
       if (s.phase === 'focus') completeFocus();
-      else finish('休息结束，回来继续。');
+      else finish(line('breakEnd'));
       return;
     }
     publish(false);
@@ -151,23 +175,24 @@ function createSession(deps) {
 
   function start() {
     enter('focus');
+    deps.say(line('start', { min: cfg().focusMin }), 4500);
     return '开始专注 ' + cfg().focusMin + ' 分钟';
   }
 
   function stop() {
     if (!s.phase) return '现在没在计时';
     const was = s.phase;
-    finish();
+    finish(was === 'focus' ? line('stopFocus') : line('stopBreak'));
     return was === 'focus' ? '专注停了' : '休息跳过';
   }
 
   function skip() {
     if (!s.phase) return '现在没在计时';
     if (s.phase === 'focus') {
-      deps.say('这轮专注跳过，直接休息。', 4000);
+      deps.say(line('skipFocus'), 4500);
       enter('break');
     } else {
-      finish('休息结束，回来继续。');
+      finish(line('breakEnd'));
     }
     return '跳到下一段';
   }
@@ -219,6 +244,7 @@ function createSession(deps) {
 }
 
 exports._createSession = createSession;
+exports.LINES = LINES;
 
 exports.activate = function (ctx) {
   const num = (key, fallback) => {

@@ -1,7 +1,7 @@
 {
   "id": "water-reminder",
   "name": "喝水提醒",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "host": "1.x",
   "description": "按间隔喊你喝水，记今日杯数/毫升，面板画近 7 天喝水量",
   "author": "Romen798",
