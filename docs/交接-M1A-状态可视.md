@@ -1,7 +1,7 @@
 # 交接卡 · M1-A 状态可视化 v2
 
 > 分支：`feat/state-v2`　关联：`docs/优化路线与分工.md` 第 1、2、5.1 节
-> 状态：可演示、测试通过；代码先以补丁 `docs/M1A-代码变更.patch` 随本文提交，GitHub 认证恢复后转正式提交。
+> 状态：可演示、测试通过；代码在本地工作树，补丁另存 `docs/M1A-代码变更.patch`（未入库），GitHub 认证恢复后提交。
 
 ## 1. 做了什么
 
@@ -92,15 +92,15 @@ $env:DSH_DEMO_KIND='build'; node dev\state-demo-server.js
 
 ## 8. 代码落库方式（临时）
 
-当前 GitHub 认证不可用（网页登录与 SSH 公钥都未就绪），但编码器与 GitHub API 可用，因此先把完整改动打成补丁：
+当前 GitHub 认证不可用（网页登录与 SSH 公钥都未就绪），代码还在本地工作树，完整差异另存 `docs/M1A-代码变更.patch`（未入库）。认证恢复后：
 
 ```bash
 git checkout -b feat/state-v2 origin/main
-git apply docs/M1A-代码变更.patch
+git apply /path/to/M1A-代码变更.patch
 git add -A
 git commit -m "feat(state): activity layer + badge + panel now card"
 node dev/state-test.js   # 22 passed
 git push origin feat/state-v2
 ```
 
-补丁只含 9 个文件的差异，不含构建产物；应用后在 `C:\Users\鲸智\Desktop\dsh` 本地跑一遍测试即可。认证恢复后应把补丁删除，以正常提交替代，避免仓库里长期留两套来源。
+补丁只含 9 个文件的差异，不含构建产物；应用后在 `C:\Users\鲸智\Desktop\dsh` 本地跑一遍测试即可。不要长期保留补丁与正式提交两套来源。
