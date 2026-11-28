@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 打包并发布
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 打包 app
+        run: |
+          set -e
+          VER="${GITHUB_REF_NAME}"
+          mkdir -p dist/pangdahai-pet
+          cp -r app dist/pangdahai-pet/app
+          cp README.md CONTRIBUTING.md dist/pangdahai-pet/
+          cd dist
+          zip -r "../pangdahai-pet-${VER}.zip" pangdahai-pet
+          ls -lh "../pangdahai-pet-${VER}.zip"
+
+      - name: 创建 Release 并上传附件
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 大肥鲸 ${{ github.ref_name }}
+          files: pangdahai-pet-${{ github.ref_name }}.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false
