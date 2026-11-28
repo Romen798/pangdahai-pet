@@ -11,6 +11,7 @@ const { listSkins, OUTFITS, normalizeSkin, normalizeOutfit } = require('./skins'
 const { DEFAULT_NAME, normalizeName } = require('./petName');
 const { registerIpc } = require('./ipc');
 const { startDrag, nextPosition, clampToWorkArea } = require('./drag');
+const { detectEdge, dockPosition } = require('./dock');
 const { HookServer } = require('./hookServer');
 const { PluginHost } = require('./plugins/host');
 
@@ -31,6 +32,13 @@ let dragTimer = null;
 let dragLast = null;
 // 设了 PET_DRAG_TRACE 就把每次挪动的采样写进文件，用来量真实帧率；平时不产生任何 IO
 let dragTrace = process.env.PET_DRAG_TRACE ? [] : null;
+// 贴边收纳：松手贴边就收起来只露一截，鼠标靠近再滑出来
+let dockEdge = null;
+let dockHidden = false;
+let dockHideAt = 0;
+let dockAnim = null;
+const DOCK_DELAY = 2200;      // 鼠标离开后多久收起
+const DOCK_SLIDE_MS = 220;    // 滑进滑出的时长
 let ringGuard = null;
 let currentRing = null;
 let engine = null;
@@ -51,7 +59,7 @@ let data = {
     mute: false, autoStart: false, petX: null, petY: null,
     skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
     // quiet：不主动说话、不做小动作；clickThrough：透明区域不挡下面的窗口
-    quiet: false, clickThrough: true
+    quiet: false, clickThrough: true, dockEdge: null
   },
   pet: { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 },
   // 插件自己的小抽屉：{ 插件id: { key: value } }，宿主替它们读写
@@ -73,7 +81,7 @@ function loadData() {
       data.settings = Object.assign({
         mute: false, autoStart: false, petX: null, petY: null,
         skin: 'whale', outfit: 'none', petName: DEFAULT_NAME,
-        quiet: false, clickThrough: true
+        quiet: false, clickThrough: true, dockEdge: null
       }, d.settings || {});
       // 老存档没有皮肤字段：默认给鲸尾（用户当前选的那套），以后换成别的不受影响
       if (!data.settings.skin) data.settings.skin = 'whale';
@@ -232,6 +240,14 @@ function createPet() {
     y = disp.bounds.y + disp.bounds.height - h - 60;
   }
 
+  // 上次是贴着边收着的：先按展开位置摆好，启动几秒后再自己收回去
+  if (data.settings.dockEdge === 'left' || data.settings.dockEdge === 'right') {
+    const area = screen.getDisplayNearestPoint({ x: x + w / 2, y: y + h / 2 }).workArea;
+    const pos = dockPosition(data.settings.dockEdge, area, { x, y, width: w, height: h }, false);
+    if (pos) { x = pos.x; y = pos.y; }
+    dockEdge = data.settings.dockEdge;
+  }
+
   petWin = new BrowserWindow({
     x, y, width: w, height: h,
     frame: false,
@@ -261,6 +277,7 @@ function createPet() {
     // 先整体穿透，等渲染端报"鼠标在她身上"再恢复交互
     applyClickThrough();
     applyPetName();
+    if (dockEdge) dockHideAt = Date.now() + 4000;
     if (engine) {
       try { petWin.webContents.send('pet:state', Object.assign({ changed: true }, engine.snapshot())); } catch (e) { /* 忽略 */ }
     }
@@ -717,6 +734,7 @@ function dragTick() {
 
 function startDragLoop() {
   stopDragLoop();
+  cancelDockAnim();
   dragLast = null;
   dragTick();
   dragTimer = setInterval(dragTick, 8);
@@ -731,12 +749,87 @@ function stopDragLoop() {
   }
 }
 
+/* ---------------- 贴边收纳 ---------------- */
+
+function cancelDockAnim() {
+  if (dockAnim) { clearInterval(dockAnim); dockAnim = null; }
+}
+
+function dockArea(bounds) {
+  try {
+    return screen.getDisplayNearestPoint({
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2
+    }).workArea;
+  } catch (e) { return null; }
+}
+
+// 贴着边滑到展开/收起位置；中途被拖动就停在半路，交给拖动接管
+function slideDock(hidden) {
+  if (!petWin || !dockEdge) return;
+  const from = petWin.getBounds();
+  const target = dockPosition(dockEdge, dockArea(from), from, hidden);
+  if (!target) return;
+  cancelDockAnim();
+  dockHidden = hidden;
+  dockHideAt = 0;
+  const t0 = Date.now();
+  dockAnim = setInterval(() => {
+    if (!petWin || dragState) { cancelDockAnim(); return; }
+    const p = Math.min(1, (Date.now() - t0) / DOCK_SLIDE_MS);
+    const ease = 1 - Math.pow(1 - p, 3);
+    petWin.setPosition(
+      Math.round(from.x + (target.x - from.x) * ease),
+      Math.round(from.y + (target.y - from.y) * ease)
+    );
+    if (p >= 1) cancelDockAnim();
+  }, 8);
+}
+
+function dockTick(cursor) {
+  if (!dockEdge || !petWin || !cursor || dockAnim || dragState) return;
+  const b = petWin.getBounds();
+  const inside = cursor.x >= b.x && cursor.x < b.x + b.width &&
+    cursor.y >= b.y && cursor.y < b.y + b.height;
+  if (dockHidden) {
+    if (inside) slideDock(false);   // 鼠标碰到露出来的那一截，滑出来
+    return;
+  }
+  if (inside) { dockHideAt = 0; return; }
+  if (!dockHideAt) dockHideAt = Date.now() + DOCK_DELAY;
+  else if (Date.now() >= dockHideAt) slideDock(true);
+}
+
+// 拖完松手时调用：靠边就吸附并安排自动收起，拖远了就解除吸附
+function applyDock(bounds) {
+  if (!petWin || !bounds) return bounds;
+  const area = dockArea(bounds);
+  const edge = detectEdge(bounds, area);
+  data.settings.dockEdge = edge;
+  if (!edge) {
+    dockEdge = null;
+    dockHidden = false;
+    dockHideAt = 0;
+    cancelDockAnim();
+    return bounds;
+  }
+  dockEdge = edge;
+  dockHidden = false;
+  cancelDockAnim();
+  const pos = dockPosition(edge, area, bounds, false);
+  if (pos) petWin.setPosition(pos.x, pos.y);
+  dockHideAt = Date.now() + DOCK_DELAY + 600;   // 松手后留点时间，别马上缩回去
+  return petWin.getBounds();
+}
+
 function startLoop() {
   let n = 0;
   loop = setInterval(() => {
     n++;
     let c = null;
     try { c = screen.getCursorScreenPoint(); } catch (e) { c = null; }
+
+    if (!dragState) dockTick(c);
 
     if (dragState && !dragTimer && petWin && c) {
       const dx = c.x - dragState.cx;
@@ -932,5 +1025,6 @@ registerIpc({
   set dragState(v) { dragState = v; },
   startDragLoop,
   stopDragLoop,
+  applyDock,
   set gameLine(v) { gameLine = v; }
 });
