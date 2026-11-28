@@ -108,6 +108,31 @@
   .pluginBar { width: 60%; min-height: 2px; background: linear-gradient(180deg, rgba(90,170,255,.9), rgba(60,120,220,.55)); border-radius: 3px 3px 0 0; }
   .pluginBarCol span { font-size: 9px; color: var(--muted); margin-top: 2px; }
 
+  /* 台词库 */
+  .lineScene { margin-bottom: 8px; font-size: 12px; padding: 8px 12px; }
+  .lineAddRow { display: flex; gap: 6px; margin-bottom: 6px; }
+  .lineAddRow input { margin-bottom: 0; padding: 8px 10px; font-size: 12px; }
+  .lineAddRow button {
+    flex: 0 0 auto; padding: 0 12px; font-size: 12px; font-family: inherit;
+    color: var(--text); background: rgba(90,170,255,.14);
+    border: 1px solid rgba(90,170,255,.45); border-radius: 8px; cursor: pointer;
+  }
+  .lineAddRow button:hover { background: rgba(90,170,255,.24); }
+  .lineMsg { font-size: 10px; color: var(--muted); min-height: 13px; margin-bottom: 4px; }
+  .lineMsg.err { color: #ff9c8a; }
+  .lineList { display: flex; flex-wrap: wrap; gap: 6px; }
+  .lineChip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 8px; font-size: 11px; color: var(--text);
+    background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 999px;
+  }
+  .lineChip button {
+    padding: 0; border: none; background: none; color: var(--muted);
+    font-size: 12px; line-height: 1; cursor: pointer;
+  }
+  .lineChip button:hover { color: #ff9c8a; }
+  .lineEmpty { font-size: 10px; color: var(--muted); }
+
   /* 表单 */
   .card {
     background: var(--card);
@@ -409,6 +434,18 @@
     <div class="card">
       <div class="formHead"><span>插件</span></div>
       <div class="lookHint" id="pluginList">还没装插件</div>
+    </div>
+
+    <div class="card">
+      <div class="formHead"><span>台词库</span></div>
+      <div class="lookHint">选一个场景，加一句你自己的话，会和默认台词混着说。每个场景最多 8 句，60 字以内。</div>
+      <select id="lineScene" class="lineScene" aria-label="台词场景"></select>
+      <div class="lineAddRow">
+        <input id="lineInput" type="text" maxlength="60" placeholder="写一句她会说的话" autocomplete="off">
+        <button id="lineAddBtn" type="button">添加</button>
+      </div>
+      <div class="lineMsg" id="lineMsg"></div>
+      <div class="lineList" id="lineList"></div>
     </div>
 
     <div class="card" id="lookCard">

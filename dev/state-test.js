@@ -124,6 +124,16 @@ check('心情差时戳身子：台词轮着来，摸头依然管用', () => {
   assert.ok(h.mood > before, '摸头要回一点心情');
 });
 
+check('自定义台词会混进默认池，且不会顶掉默认句', () => {
+  const LOW = ['没心情。', '让我缓会儿。', '今天有点丧。', '不太想动。', '别闹，我发会儿呆。'];
+  const CUSTOM = ['我自己写的丧', '第二条自定义'];
+  const e = new PetEngine({ now, mood: 10, customLines: { low: CUSTOM } });
+  const seen = [];
+  for (let i = 0; i < 40; i++) seen.push(e._line('low'));
+  assert.ok(seen.some((x) => CUSTOM.indexOf(x) >= 0), '40 次都没轮到自定义句');
+  assert.ok(seen.every((x) => LOW.indexOf(x) >= 0 || CUSTOM.indexOf(x) >= 0), '出现了池子外的句子：' + seen.join('|'));
+});
+
 check('mood 为 0 时不出现负数', () => {  const e = new PetEngine({ now, mood: 2 });
   advance(5000);
   for (let i = 0; i < 6; i++) { e.push('poke', { zone: 'tail' }); advance(2000); }

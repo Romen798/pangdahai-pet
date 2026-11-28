@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node ../dev/state-test.js && node ../dev/name-test.js && node ../dev/fish-test.js && node ../dev/skins-test.js && node ../dev/ipc-test.js && node ../dev/plugin-test.js && node ../dev/agent-test.js && node ../dev/focus-test.js && node ../dev/water-test.js && node ../dev/drag-test.js && node ../dev/dock-test.js"
+    "test": "node ../dev/state-test.js && node ../dev/name-test.js && node ../dev/fish-test.js && node ../dev/skins-test.js && node ../dev/ipc-test.js && node ../dev/plugin-test.js && node ../dev/agent-test.js && node ../dev/focus-test.js && node ../dev/water-test.js && node ../dev/drag-test.js && node ../dev/dock-test.js && node ../dev/lines-test.js && node ../dev/talk-test.js"
   },
   "devDependencies": {
     "electron": "^31.7.7"
