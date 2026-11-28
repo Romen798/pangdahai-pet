@@ -2,6 +2,9 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths:
+      - '.release-request'
     tags:
       - 'v*'
 
@@ -16,10 +19,27 @@ jobs:
       - name: 拉取代码
         uses: actions/checkout@v4
 
-      - name: 打包 app
+      - name: 决定版本号
+        id: ver
         run: |
           set -e
-          VER="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            V="${GITHUB_REF_NAME}"
+          else
+            V="$(tr -d ' \r\n' < .release-request)"
+          fi
+          if [ -z "$V" ]; then
+            echo "版本号为空，检查 .release-request"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "本次发布：$V"
+
+      - name: 打包 app
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          set -e
           mkdir -p dist/pangdahai-pet
           cp -r app dist/pangdahai-pet/app
           cp README.md CONTRIBUTING.md dist/pangdahai-pet/
@@ -30,8 +50,9 @@ jobs:
       - name: 创建 Release 并上传附件
         uses: softprops/action-gh-release@v2
         with:
-          name: 大肥鲸 ${{ github.ref_name }}
-          files: pangdahai-pet-${{ github.ref_name }}.zip
+          tag_name: ${{ steps.ver.outputs.version }}
+          name: 大肥鲸 ${{ steps.ver.outputs.version }}
+          files: pangdahai-pet-${{ steps.ver.outputs.version }}.zip
           generate_release_notes: true
           draft: false
           prerelease: false
