@@ -31,6 +31,15 @@ const IDLE_TO_SLEEPY_MS = 100000; // 100 秒没人理就困
 const REMOTE_TIMEOUT_MS = 45000;  // working/thinking 没新消息就回落
 const ERROR_HOLD_MS = 12000;      // error 状态自己撑多久
 
+// 活动层：只回答"她在干什么"，不参与表情优先级。
+// 取值收窄成白名单，插件传花活也只会落到 custom，渲染端不用做防御。
+const ACTIVITY_KINDS = [
+  'idle', 'code', 'build', 'test', 'search', 'wait', 'chat', 'focus', 'done', 'custom'
+];
+const ACTIVITY_TTL_DEFAULT_MS = 30000;   // 没带 ttl 时 30 秒过期
+const ACTIVITY_TTL_MAX_MS = 10 * 60000;  // 上限 10 分钟，防僵尸状态
+const ACTIVITY_IDLE_CLEAR_MS = 30000;    // 情绪回 idle 30 秒后清空活动
+
 const LINES = {
   attention: ['在呢。', '有事说事。', '戳我干嘛。', '哎。', '别戳腰，痒。'],
   happy: ['嗯，舒服。', '头可以摸。', '再来一下。', '这次摸对了。'],
@@ -58,6 +67,40 @@ function clamp(n, lo, hi) {
   return n < lo ? lo : n > hi ? hi : n;
 }
 
+// 活动对象归一化：宁可丢字段，也不让上游把状态机弄脏。
+// 返回 null 表示"没有活动"，调用方按清除处理。
+function normalizeActivity(input, fallbackSource) {
+  if (input === null || input === undefined) return null;
+  if (typeof input !== 'object') return null;
+
+  const rawKind = String(input.kind || '').trim().toLowerCase();
+  if (rawKind === 'idle') return null;
+
+  const kind = ACTIVITY_KINDS.indexOf(rawKind) >= 0 ? rawKind : 'custom';
+  const label = String(input.label || '').trim().slice(0, 60);
+  if (!label) return null;
+
+  const ttlRaw = Number(input.ttlMs);
+  const ttlMs = Number.isFinite(ttlRaw) && ttlRaw > 0
+    ? clamp(ttlRaw, 1000, ACTIVITY_TTL_MAX_MS)
+    : ACTIVITY_TTL_DEFAULT_MS;
+
+  let progress = null;
+  if (input.progress !== null && input.progress !== undefined) {
+    const p = Number(input.progress);
+    if (Number.isFinite(p)) progress = Math.round(clamp(p, 0, 100));
+  }
+
+  const source = String(input.source || fallbackSource || 'local').trim().slice(0, 20);
+  return { kind, label, progress, source, ttlMs };
+}
+
+// 内容指纹：轮询同一个活动时不能重置 since，否则"已持续"会永远从 0 开始
+function activityKey(a) {
+  if (!a) return '';
+  return [a.kind, a.label, a.progress == null ? '' : a.progress, a.source].join('|');
+}
+
 class PetEngine {
   constructor(opts = {}) {
     this.now = typeof opts.now === 'function' ? opts.now : () => Date.now();
@@ -70,10 +113,47 @@ class PetEngine {
     this.lastTick = this.now();
     this.streak = 0;
     this.lastLineByState = {};
+    // 活动层独立存在：state 换表情，activity 换头顶徽标，两者互不抢占
+    this.activity = null;
   }
 
   snapshot() {
-    return { state: this.state, mood: Math.round(this.mood), line: this.line, ts: this.now() };
+    return {
+      state: this.state,
+      mood: Math.round(this.mood),
+      line: this.line,
+      ts: this.now(),
+      activity: this.activity ? {
+        kind: this.activity.kind,
+        label: this.activity.label,
+        progress: this.activity.progress,
+        source: this.activity.source,
+        since: this.activity.since
+      } : null
+    };
+  }
+
+  // 设置活动。同一个活动反复刷新时保留原始 since，只续过期时间。
+  // 返回 activityChanged，供主进程决定"只推活动、不重播动画"。
+  setActivity(input, fallbackSource) {
+    const next = normalizeActivity(input, fallbackSource);
+    const prev = this.activity;
+    const changed = activityKey(next) !== activityKey(prev);
+    if (!next) {
+      this.activity = null;
+      return { changed: changed && !!prev };
+    }
+    this.activity = Object.assign({}, next, {
+      since: changed || !prev ? this.now() : prev.since,
+      expiresAt: this.now() + next.ttlMs
+    });
+    return { changed };
+  }
+
+  clearActivity() {
+    if (!this.activity) return false;
+    this.activity = null;
+    return true;
   }
 
   _line(state) {
@@ -157,9 +237,16 @@ class PetEngine {
     }
 
     if (type === 'remote') {
+      let activityChanged = false;
+      // 老版本远端只给 state/message，没有 activity 字段：不能因为缺字段就把活动清掉
+      if (Object.prototype.hasOwnProperty.call(payload, 'activity')) {
+        activityChanged = this.setActivity(payload.activity, 'workbuddy').changed;
+      }
       const next = REMOTE_MAP[payload.state] || 'idle';
       this.lastRemote = t;
-      return this._set(next, payload.message || this._line(next), true);
+      const r = this._set(next, payload.message || this._line(next), true);
+      r.activityChanged = activityChanged;
+      return r;
     }
 
     // 对话：问出去时先切 thinking（走 lastRemote，超时能自己回落），
@@ -190,18 +277,41 @@ class PetEngine {
     // 心情缓慢回落，约 -6/小时：够慢，不然一天就被磨平
     this.mood = clamp(this.mood - (6 * dt) / 3600000, 0, 100);
 
+    // 活动过期：没人续期就自己消失，避免"一直在构建"挂一整天
+    let activityChanged = false;
+    if (this.activity && t >= this.activity.expiresAt) {
+      this.activity = null;
+      activityChanged = true;
+    }
+    // 情绪已经闲着一段时间，活动也没必要继续挂着
+    if (this.activity && this.state === 'idle' && t - this.since > ACTIVITY_IDLE_CLEAR_MS) {
+      this.activity = null;
+      activityChanged = true;
+    }
+
     if ((this.state === 'working' || this.state === 'thinking') &&
         this.lastRemote && t - this.lastRemote > REMOTE_TIMEOUT_MS) {
-      return this._set('idle', '', false);
+      const r = this._set('idle', '', false);
+      r.activityChanged = activityChanged;
+      return r;
     }
     if (this.state === 'error' && t - this.since > ERROR_HOLD_MS) {
-      return this._set('idle', '', false);
+      const r = this._set('idle', '', false);
+      r.activityChanged = activityChanged;
+      return r;
     }
     if (this.state !== 'sleepy' && t - this.lastPoke > IDLE_TO_SLEEPY_MS) {
-      return this._set('sleepy', this._line('sleepy'), false);
+      const r = this._set('sleepy', this._line('sleepy'), false);
+      r.activityChanged = activityChanged;
+      return r;
     }
-    return Object.assign({ changed: false }, this.snapshot());
+    const r = Object.assign({ changed: false }, this.snapshot());
+    r.activityChanged = activityChanged;
+    return r;
   }
 }
 
-module.exports = { PetEngine, PRIORITY, LINES };
+module.exports = {
+  PetEngine, PRIORITY, LINES,
+  ACTIVITY_KINDS, ACTIVITY_TTL_DEFAULT_MS, ACTIVITY_TTL_MAX_MS
+};

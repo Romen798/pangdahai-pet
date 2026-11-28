@@ -57,6 +57,27 @@
   }
   .next { font-size: 12px; color: var(--muted); }
 
+  /* 现在：情绪 + 活动，一眼看清她在干什么 */
+  .nowCard { padding: 13px 15px; margin-bottom: 18px; }
+  .nowTop { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+  .stateDot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #6b7480;
+    box-shadow: 0 0 0 3px rgba(107,116,128,.12);
+  }
+  .stateDot[data-state="working"] { background: #7fd1ff; box-shadow: 0 0 0 3px rgba(127,209,255,.14); }
+  .stateDot[data-state="thinking"] { background: #b9a7ff; box-shadow: 0 0 0 3px rgba(185,167,255,.14); }
+  .stateDot[data-state="error"] { background: #ff7a6b; box-shadow: 0 0 0 3px rgba(255,122,107,.14); }
+  .stateDot[data-state="happy"] { background: #9be3a0; box-shadow: 0 0 0 3px rgba(155,227,160,.14); }
+  .stateDot[data-state="sleepy"] { background: #8b9098; }
+  .stateDot[data-state="annoyed"] { background: #ffb066; }
+  .stateDot[data-state="attention"] { background: #ffd76a; }
+  .stateName { color: var(--text); font-size: 12.5px; }
+  .stateAge { margin-left: auto; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .actLine { margin-top: 7px; font-size: 13px; line-height: 1.4; color: var(--text); }
+  .actLine.empty-state { color: var(--dim); }
+  .actMeta { margin-top: 4px; font-size: 10.5px; color: var(--dim); min-height: 13px; }
+
   /* 表单 */
   .card {
     background: var(--card);
@@ -335,6 +356,16 @@
     <div class="clockRow">
       <div class="now" id="now">--:--</div>
       <div class="next" id="next">还没有闹钟</div>
+    </div>
+
+    <div class="card nowCard" id="nowCard">
+      <div class="nowTop">
+        <span class="stateDot" id="stateDot"></span>
+        <span class="stateName" id="stateName">闲着</span>
+        <span class="stateAge" id="stateAge"></span>
+      </div>
+      <div class="actLine empty-state" id="actLine">没在干什么</div>
+      <div class="actMeta" id="actMeta"></div>
     </div>
 
     <div class="card" id="lookCard">

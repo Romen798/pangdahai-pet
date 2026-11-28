@@ -290,6 +290,57 @@
     100% { transform: translateX(-50%) translateY(-22px) scale(1.1, .9); opacity: 0; }
   }
 
+  /* ---------- 活动徽标：只表示"在干什么"，不抢表情 ---------- */
+  .activity {
+    position: absolute;
+    top: 94px; right: 14px;
+    display: flex; align-items: center; gap: 4px;
+    max-width: 132px;
+    height: 22px;
+    padding: 0 9px 0 6px;
+    border-radius: 11px;
+    background: rgba(20,23,27,.9);
+    border: 1px solid rgba(255,255,255,.16);
+    box-shadow: 0 3px 12px rgba(0,0,0,.32);
+    color: #e7edf5;
+    font-size: 11px;
+    line-height: 1;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-4px) scale(.92);
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2,.9,.3,1.3);
+    z-index: 3;
+  }
+  .activity.show { opacity: 1; transform: translateY(0) scale(1); }
+  .actIcon {
+    flex: none;
+    width: 14px; height: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Segoe UI Symbol", "Segoe UI", sans-serif;
+    font-size: 13px;
+    color: #aeb8c4;
+  }
+  .actLabel {
+    min-width: 0;
+    max-width: 96px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .activity[data-kind="code"] .actIcon { color: #7fd1ff; }
+  .activity[data-kind="build"] .actIcon { color: #ffc36b; animation: actSpin 2.6s linear infinite; }
+  .activity[data-kind="test"] .actIcon { color: #9be3a0; }
+  .activity[data-kind="search"] .actIcon { color: #b9a7ff; }
+  .activity[data-kind="wait"] .actIcon { color: #ffd76a; animation: actPulse 1.4s ease-in-out infinite; }
+  .activity[data-kind="chat"] .actIcon { color: #8fd6c9; }
+  .activity[data-kind="focus"] .actIcon { color: #ff9f7a; }
+  .activity[data-kind="done"] .actIcon { color: #9be3a0; animation: actPop .5s ease-out 1; }
+  @keyframes actSpin { to { transform: rotate(360deg); } }
+  @keyframes actPulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+  @keyframes actPop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    .activity, .activity.show { transition: none; }
+    .activity[data-kind] .actIcon { animation: none; }
+  }
+
   /* ---------- 表情粒子（爱心）：投喂、摸到关口时冒几颗 ---------- */
   #fx { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
   .heart {
@@ -313,6 +364,11 @@
   <div id="fx"></div>
 
   <div class="bubble" id="bubble">喝水。</div>
+
+  <div class="activity" id="activity" aria-live="polite">
+    <span class="actIcon" id="actIcon"></span>
+    <span class="actLabel" id="actLabel"></span>
+  </div>
 
   <div id="askWrap">
     <input id="askInput" type="text" maxlength="200" autocomplete="off" placeholder="跟大肥鲸说点什么">

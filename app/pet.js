@@ -11,6 +11,9 @@
   const pupilR = document.getElementById('pupilR');
   const spoutEl = document.getElementById('spout');
   const fx = document.getElementById('fx');
+  const actEl = document.getElementById('activity');
+  const actIcon = document.getElementById('actIcon');
+  const actLabel = document.getElementById('actLabel');
 
   // 当前生效的那一个（皮肤版或回退版），hop / shake 作用在它身上
   let active = skinPet;
@@ -193,15 +196,60 @@
     'st-happy', 'st-thinking', 'st-working', 'st-error'
   ];
 
+  // 活动徽标：字形只用单色符号，别在桌面上闪一串 emoji
+  const ACTIVITY_VIS = {
+    code:   { glyph: '{}' },
+    build:  { glyph: '⚙' },
+    test:   { glyph: '✓' },
+    search: { glyph: '⌕' },
+    wait:   { glyph: '⋯' },
+    chat:   { glyph: '…' },
+    focus:  { glyph: '◎' },
+    done:   { glyph: '✦' },
+    custom: { glyph: '·' }
+  };
+  const SOURCE_TEXT = { workbuddy: 'WorkBuddy', task: '任务', plugin: '插件', local: '本地' };
+  let lastActKey = '';
+
+  function renderActivity(a) {
+    if (!actEl) return;
+    if (!a || !a.label || a.kind === 'idle') {
+      actEl.classList.remove('show');
+      actEl.removeAttribute('data-kind');
+      lastActKey = '';
+      return;
+    }
+    const vis = ACTIVITY_VIS[a.kind] || ACTIVITY_VIS.custom;
+    const key = a.kind + '|' + a.label;
+    // 同一个活动轮询刷新时不要反复触发入场动画
+    if (key !== lastActKey) {
+      actIcon.textContent = vis.glyph;
+      actLabel.textContent = a.label;
+      actEl.dataset.kind = a.kind;
+      actEl.classList.add('show');
+      lastActKey = key;
+    }
+    const src = SOURCE_TEXT[a.source] || a.source || '';
+    const extra = [];
+    if (src) extra.push(src);
+    if (a.progress != null) extra.push(a.progress + '%');
+    actEl.title = a.label + (extra.length ? '\n' + extra.join(' · ') : '');
+  }
+
   function applyState(s) {
     if (!s || !shell) return;
     const name = STATE_CLASSES.indexOf('st-' + s.state) >= 0 ? s.state : 'idle';
     const prev = document.body.dataset.state || '';
-    STATE_CLASSES.forEach((c) => shell.classList.remove(c));
-    shell.classList.add('st-' + name);
-    document.body.dataset.state = name;
-    // 高兴起来的时候喷一口水，跟 cheer 动作错开半拍
-    if (name === 'happy' && prev !== 'happy') setTimeout(spout, 160);
+    // 状态没变时不要 remove/add 一遍类名：那会把 CSS 动画从头播一次，
+    // 活动徽标每 30 秒续期一次就会变成"每 30 秒抖一下"
+    if (name !== prev) {
+      STATE_CLASSES.forEach((c) => shell.classList.remove(c));
+      shell.classList.add('st-' + name);
+      document.body.dataset.state = name;
+      // 高兴起来的时候喷一口水，跟 cheer 动作错开半拍
+      if (name === 'happy' && prev !== 'happy') setTimeout(spout, 160);
+    }
+    renderActivity(s.activity);
     // 台词由状态机给，避免"点什么都是同一句"；对话回复优先，锁住期间不让位
     if (s.line) say(s.line, 3600);
   }
