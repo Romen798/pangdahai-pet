@@ -1,3 +1,5 @@
+[![CI](https://github.com/Romen798/pangdahai-pet/actions/workflows/ci.yml/badge.svg)](https://github.com/Romen798/pangdahai-pet/actions/workflows/ci.yml)
+
 # 大肥鲸 · 桌面宠物
 
 一只住在 Windows 桌面上的透明置顶小鲸鱼：会跟着鼠标转眼珠、被点了会弹一下、偶尔自己开口说两句，也能帮你记闹钟、陪你玩「吃小鱼」。
@@ -30,7 +32,7 @@ app/                桌宠本体（Electron 主进程 + 三个窗口）
   skins.js skin.js  皮肤加载与量测
   assets/skin/      鲸鱼素材与皮肤配置
 dev/                自测脚本与截图工具（非运行时依赖）
-docs/               方案、接口说明、任务书
+docs/               方案、接口说明、任务书、协作规范
 plugin/             WorkBuddy 插件 feilu-boss
 bus/                多机协作消息与协议
 启动桌宠.bat/.vbs   一键启动（同步到 %LOCALAPPDATA%\DshPet 后拉起）
@@ -57,6 +59,17 @@ Windows 上也可以直接双击 `启动桌宠.bat`：它会把 `app/` 同步到
 ## 小游戏规则
 
 开局是小鲸鱼，海里随机游着各种鱼。碰到比自己小的鱼就吃掉、体型变大；碰到更大的鱼会被撞一下扣分。判定完全按体型数值，画面上不给任何“能吃/危险”的标记，玩家只能靠目测对方大小来决定冲不冲。
+
+## 测试
+
+每个 PR 都会自动跑语法检查和四个纯逻辑单测（状态机、改名、吃小鱼规则、皮肤扫描）。本地也可以直接跑：
+
+```bash
+node dev/state-test.js
+node dev/name-test.js
+node dev/fish-test.js
+node dev/skins-test.js
+```
 
 ## 说明
 
