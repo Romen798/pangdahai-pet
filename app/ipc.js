@@ -244,6 +244,14 @@ function registerIpc(ctx) {
     return probe({ host, port, timeoutMs: 2500 });
   });
 
+  /* ---------------- 插件 ---------------- */
+
+  // 只读：面板列出装了什么、哪个没装上。开关插件是 M2 的事，现在不开放
+  ipcMain.handle('plugin:list', () => {
+    const host = ctx.pluginHost;
+    return host ? host.list() : [];
+  });
+
   /* ---------------- 窗口拖动与开关 ---------------- */
 
   ipcMain.on('drag:start', () => {
