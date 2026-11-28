@@ -110,16 +110,18 @@
 
   /* 台词库 */
   .lineScene { margin-bottom: 8px; font-size: 12px; padding: 8px 12px; }
-  .lineAddRow { display: flex; gap: 6px; margin-bottom: 6px; }
-  .lineAddRow input { margin-bottom: 0; padding: 8px 10px; font-size: 12px; }
+  .lineAddRow { display: flex; gap: 6px; margin-bottom: 6px; align-items: flex-end; }
+  .lineAddRow input, .lineAddRow textarea { margin-bottom: 0; padding: 8px 10px; font-size: 12px; }
+  .lineAddRow textarea { flex: 1; min-height: 38px; max-height: 110px; resize: vertical; line-height: 1.45; }
   .lineAddRow button {
-    flex: 0 0 auto; padding: 0 12px; font-size: 12px; font-family: inherit;
+    flex: 0 0 auto; padding: 0 12px; height: 34px; font-size: 12px; font-family: inherit;
     color: var(--text); background: rgba(90,170,255,.14);
     border: 1px solid rgba(90,170,255,.45); border-radius: 8px; cursor: pointer;
   }
   .lineAddRow button:hover { background: rgba(90,170,255,.24); }
   .lineMsg { font-size: 10px; color: var(--muted); min-height: 13px; margin-bottom: 4px; }
   .lineMsg.err { color: #ff9c8a; }
+  .lineSection { font-size: 10px; color: var(--muted); margin: 8px 0 5px; }
   .lineList { display: flex; flex-wrap: wrap; gap: 6px; }
   .lineChip {
     display: inline-flex; align-items: center; gap: 6px;
@@ -132,6 +134,22 @@
   }
   .lineChip button:hover { color: #ff9c8a; }
   .lineEmpty { font-size: 10px; color: var(--muted); }
+  .lineMore { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .lineMore summary { font-size: 10px; color: var(--muted); cursor: pointer; user-select: none; }
+  .lineMore[open] summary { margin-bottom: 6px; }
+  .lineMore textarea {
+    width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px;
+    font-size: 10px; line-height: 1.4; font-family: Consolas, monospace;
+    color: var(--text); background: var(--card2); border: 1px solid var(--line);
+    border-radius: 8px; resize: vertical; min-height: 78px;
+  }
+  .lineBackupRow { display: flex; gap: 6px; margin-top: 6px; }
+  .lineBackupRow button {
+    flex: 1; padding: 7px 0; font-size: 11px; font-family: inherit; cursor: pointer;
+    color: var(--text); background: rgba(90,170,255,.12);
+    border: 1px solid rgba(90,170,255,.38); border-radius: 8px;
+  }
+  .lineBackupRow button:hover { background: rgba(90,170,255,.22); }
 
   /* 表单 */
   .card {
@@ -441,11 +459,21 @@
       <div class="lookHint">选一个场景，加一句你自己的话，会和默认台词混着说。每个场景最多 8 句，60 字以内。</div>
       <select id="lineScene" class="lineScene" aria-label="台词场景"></select>
       <div class="lineAddRow">
-        <input id="lineInput" type="text" maxlength="60" placeholder="写一句她会说的话" autocomplete="off">
+        <textarea id="lineInput" rows="2" maxlength="600" placeholder="写一句；也可以一次粘多行，每行一句" spellcheck="false"></textarea>
         <button id="lineAddBtn" type="button">添加</button>
       </div>
       <div class="lineMsg" id="lineMsg"></div>
+      <div class="lineSection" id="lineCustomTitle">我加的</div>
       <div class="lineList" id="lineList"></div>
+      <details class="lineMore" id="lineBackupBox">
+        <summary>备份 / 换机</summary>
+        <div class="lookHint">导出整库成 JSON；把备份粘进来点导入，会覆盖现有台词。</div>
+        <textarea id="lineBackup" rows="4" placeholder="导出的 JSON 会放这里；也可以把备份粘进来" spellcheck="false"></textarea>
+        <div class="lineBackupRow">
+          <button id="lineExportBtn" type="button">导出并复制</button>
+          <button id="lineImportBtn" type="button">从文本导入</button>
+        </div>
+      </details>
     </div>
 
     <div class="card" id="lookCard">

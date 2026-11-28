@@ -15,7 +15,7 @@ const { buildContext } = require('./petContext');
 const { classify } = require('./petIntent');
 const { probe } = require('./petProbe');
 const { startDrag, clampToWorkArea } = require('./drag');
-const { PET_SCENES, TALK_SCENES, catalog, addLine, removeLine } = require('./lines');
+const { PET_SCENES, TALK_SCENES, catalog, addLine, removeLine, addLines, exportPayload, importPayload } = require('./lines');
 
 const SKIN_DIR = path.join(__dirname, 'assets', 'skin');
 
@@ -292,6 +292,13 @@ function registerIpc(ctx) {
     return g.scenes.find((s) => s.key === scene) || null;
   }
 
+  // 本体/主动开口是长驻对象，换了新 map 要同步过去；插件每次说话都现读 data，不用刷
+  function syncLines(key, map) {
+    ctx.data.customLines[key] = map;
+    if (key === 'pet' && ctx.engine) ctx.engine.customLines = map;
+    if (key === 'talk' && ctx.talker) ctx.talker.customLines = map;
+  }
+
   ipcMain.handle('lines:catalog', () => lineGroups());
 
   ipcMain.handle('lines:add', (e, scope, scene, text) => {
@@ -301,12 +308,22 @@ function registerIpc(ctx) {
     const cur = (ctx.data.customLines || {})[key] || {};
     const r = addLine(cur, String(scene), text);
     if (!r.ok) return r;
-    ctx.data.customLines[key] = r.map;
-    // 本体/主动开口是长驻对象，换了新 map 要同步过去；插件每次说话都现读 data，不用刷
-    if (key === 'pet' && ctx.engine) ctx.engine.customLines = r.map;
-    if (key === 'talk' && ctx.talker) ctx.talker.customLines = r.map;
+    syncLines(key, r.map);
     saveData();
     return { ok: true, text: r.text, groups: lineGroups() };
+  });
+
+  ipcMain.handle('lines:add-many', (e, scope, scene, texts) => {
+    const groups = lineGroups();
+    if (!findScene(groups, String(scope), String(scene))) return { ok: false, error: '没有这个场景' };
+    const key = String(scope);
+    const cur = (ctx.data.customLines || {})[key] || {};
+    const list = Array.isArray(texts) ? texts : String(texts || '').split(/\r?\n/);
+    const r = addLines(cur, String(scene), list);
+    if (!r.ok) return { ok: false, error: r.error, rejected: r.rejected, groups };
+    syncLines(key, r.map);
+    saveData();
+    return { ok: true, added: r.added, rejected: r.rejected, groups: lineGroups() };
   });
 
   ipcMain.handle('lines:remove', (e, scope, scene, index) => {
@@ -316,11 +333,22 @@ function registerIpc(ctx) {
     const cur = (ctx.data.customLines || {})[key] || {};
     const r = removeLine(cur, String(scene), index);
     if (!r.ok) return r;
-    ctx.data.customLines[key] = r.map;
-    if (key === 'pet' && ctx.engine) ctx.engine.customLines = r.map;
-    if (key === 'talk' && ctx.talker) ctx.talker.customLines = r.map;
+    syncLines(key, r.map);
     saveData();
     return { ok: true, groups: lineGroups() };
+  });
+
+  // 整库备份：换机、重装、手滑删掉都能靠这一份 JSON 回来
+  ipcMain.handle('lines:export', () => exportPayload(ctx.data.customLines || {}));
+
+  ipcMain.handle('lines:import', (e, payload) => {
+    const r = importPayload(payload);
+    if (!r.ok) return r;
+    ctx.data.customLines = r.map;
+    syncLines('pet', r.map.pet || {});
+    syncLines('talk', r.map.talk || {});
+    saveData();
+    return { ok: true, count: r.count, scopes: r.scopes, groups: lineGroups() };
   });
 
   /* ---------------- 窗口拖动与开关 ---------------- */
