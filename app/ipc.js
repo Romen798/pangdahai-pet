@@ -1,0 +1,292 @@
+// IPC 频道注册层。
+//
+// 这里只管一件事：把「频道名」映射到「主进程能力」。状态和业务逻辑仍在 main.js，
+// 通过 registerIpc(ctx) 传进来。ctx 里的状态一律用 getter 读，不缓存快照——
+// 窗口随时会被创建或销毁，若在注册时把 petWin 拷一份进来，拿到的永远是 null。
+//
+// 新增频道时只改本文件 + preload.js，不动 main.js。
+
+const { ipcMain, app, screen } = require('electron');
+const path = require('path');
+const { measureSkin } = require('./skin');
+const { normalizeName } = require('./petName');
+const { normalizeSkin, normalizeOutfit, listSkins, OUTFITS } = require('./skins');
+const { buildContext } = require('./petContext');
+const { classify } = require('./petIntent');
+const { probe } = require('./petProbe');
+
+const SKIN_DIR = path.join(__dirname, 'assets', 'skin');
+
+function registerIpc(ctx) {
+  const {
+    saveData, ensurePetDay, petSay, pushPetState, sendFx, feedPet,
+    refreshTrayMenu, petName, applyPetName,
+    openGame, openPanel, dismissRing,
+    currentAppearance, setAppearance, setBridgeEnabled, syncChatConfig, shortText
+  } = ctx;
+
+  /* ---------------- 皮肤图层量测 ---------------- */
+
+  // 量测逻辑独立在 skin.js，主进程和 dev 测试脚本共用同一份，避免两份实现走偏
+  ipcMain.handle('skin:metrics', () => measureSkin(SKIN_DIR));
+
+  /* ---------------- 存档读写 ---------------- */
+
+  ipcMain.handle('state:get', () => {
+    const data = ctx.data;
+    ensurePetDay();
+    return { alarms: data.alarms, settings: data.settings, pet: data.pet };
+  });
+
+  ipcMain.on('state:set', (e, payload) => {
+    const data = ctx.data;
+    const petWin = ctx.petWin;
+    if (payload && Array.isArray(payload.alarms)) data.alarms = payload.alarms;
+    if (payload && payload.settings) data.settings = Object.assign(data.settings, payload.settings);
+    saveData();
+    if (petWin) petWin.webContents.send('state:changed');
+  });
+
+  ipcMain.on('setting:set', (e, k, v) => {
+    const data = ctx.data;
+    const panelWin = ctx.panelWin;
+    data.settings[k] = v;
+    if (k === 'autoStart') {
+      app.setLoginItemSettings({ openAtLogin: !!v, path: process.execPath, args: [app.getAppPath()] });
+    }
+    saveData();
+    refreshTrayMenu();
+    if (panelWin) panelWin.webContents.send('state:changed');
+  });
+
+  /* ---------------- 桌宠 ---------------- */
+
+  ipcMain.handle('pet:feed', () => {
+    const data = ctx.data;
+    feedPet();
+    return { pet: data.pet };
+  });
+
+  ipcMain.handle('pet:state:get', () => {
+    const engine = ctx.engine;
+    return engine
+      ? engine.snapshot()
+      : { state: 'idle', mood: 60, line: '', ts: Date.now() };
+  });
+
+  // 渲染端只负责"报告发生了什么"，判定全在主进程：
+  // 这样以后接 WorkBuddy/闹钟/系统事件时，逻辑只有一份
+  ipcMain.handle('pet:event', (e, type, payload) => {
+    const data = ctx.data;
+    const engine = ctx.engine;
+    const talker = ctx.talker;
+    if (!engine) return { changed: false, state: 'idle', mood: 60, line: '' };
+    const t = String(type || '');
+    if (talker && (t === 'poke' || t === 'fling')) talker.activity();
+
+    if (t === 'poke') {
+      ensurePetDay();
+      data.pet.pokes++;
+      // 摸到整数关口说一句，不用每下都记账到磁盘
+      if (data.pet.pokes === 10 || data.pet.pokes === 25 || data.pet.pokes === 50 || data.pet.pokes === 100) {
+        petSay({ text: '你今天摸我 ' + data.pet.pokes + ' 下了。', ms: 4200, force: true });
+        sendFx('hearts');
+      }
+      if (data.pet.pokes % 5 === 0) saveData();
+    }
+
+    const r = engine.push(t, payload || {});
+    if (r.changed) pushPetState(r);
+    return r;
+  });
+
+  // 对话入口：先判是不是派活，是就走任务；否则走闲聊
+  ipcMain.handle('pet:ask', async (e, text) => {
+    const engine = ctx.engine;
+    const talker = ctx.talker;
+    const tasker = ctx.tasker;
+    const chat = ctx.chat;
+    const chatLog = ctx.chatLog;
+    const raw = String(text == null ? '' : text).trim().slice(0, 200);
+    if (!raw) return { ok: false, offline: true, reason: 'EMPTY' };
+    if (talker) talker.activity();
+
+    const intent = classify(raw);
+
+    if (intent.task && tasker) {
+      const taskCtx = buildContext({
+        snapshot: engine ? engine.snapshot() : null,
+        history: chatLog
+      });
+      const tr = await tasker.submit(intent.text, taskCtx);
+      if (tr.ok) {
+        // 让她看起来在忙；任务汇报自己会说，所以静默推、不让 talker 再补一句
+        if (engine) pushPetState(engine.push('remote', { state: 'working', message: '' }), { quiet: true });
+        return {
+          ok: true, task: true, id: tr.id,
+          ack: '接了：「' + shortText(intent.text) + '」。跑完我叫你。'
+        };
+      }
+      if (tr.unsupported) return { ok: false, offline: true, reason: 'TASK_UNSUPPORTED' };
+      return { ok: false, offline: true, reason: 'TASK_' + (tr.reason || 'FAIL') };
+    }
+
+    if (!chat) return { ok: false, offline: true, reason: 'NOT_READY' };
+
+    const st = chat.stats();
+    if (st.cooling) {
+      return { ok: false, offline: true, reason: 'COOLDOWN', waitMs: Math.max(0, st.until - Date.now()) };
+    }
+
+    if (engine) pushPetState(engine.push('ask'));
+    const chatCtx = buildContext({
+      snapshot: engine ? engine.snapshot() : null,
+      history: chatLog
+    });
+    const r = await chat.ask(raw, chatCtx);
+    if (engine) pushPetState(engine.push('chat', { ok: !!r.ok }));
+    if (r.ok) {
+      chatLog.push({ q: raw, a: r.reply });
+      while (chatLog.length > 5) chatLog.shift();
+    }
+    return r;
+  });
+
+  /* ---------------- 名字 ---------------- */
+
+  ipcMain.handle('name:set', (e, raw) => {
+    const data = ctx.data;
+    const n = normalizeName(String(raw == null ? '' : raw));
+    if (n === petName()) return { name: n, changed: false };
+    data.settings.petName = n;
+    saveData();
+    applyPetName();
+    petSay({ text: '以后叫我' + n + '。', ms: 4200, force: true });
+    return { name: n, changed: true };
+  });
+
+  /* ---------------- 小游戏 ---------------- */
+
+  ipcMain.handle('game:open', () => { openGame(); return true; });
+
+  ipcMain.handle('game:info', () => {
+    const data = ctx.data;
+    return { best: (data.pet && data.pet.gameBest) || 0, name: petName() };
+  });
+
+  ipcMain.handle('game:result', (e, r) => {
+    const data = ctx.data;
+    const petWin = ctx.petWin;
+    const panelWin = ctx.panelWin;
+    if (!data.pet) data.pet = { date: '', pokes: 0, feeds: 0, lastFeedTs: 0, gameBest: 0, games: 0 };
+    const score = Math.max(0, Math.min(999, Math.floor(Number(r && r.score) || 0)));
+    data.pet.games = (data.pet.games || 0) + 1;
+    const prevBest = data.pet.gameBest || 0;
+    if (score > prevBest) data.pet.gameBest = score;
+    saveData();
+    const line = score >= 15 ? '吃了 ' + score + ' 条，今天手挺稳。'
+      : (score >= 8 ? '吃了 ' + score + ' 条，凑合。' : '才 ' + score + ' 条，再来一局？');
+    ctx.gameLine = line;
+    if (petWin && !petWin.isDestroyed() && petWin.isVisible()) {
+      petSay({ text: line, ms: 4600, force: true });
+      sendFx('hearts');
+    }
+    if (panelWin && !panelWin.isDestroyed()) {
+      try { panelWin.webContents.send('game:best', { best: data.pet.gameBest || 0 }); } catch (err) { /* 面板已关 */ }
+    }
+    refreshTrayMenu();
+    return { best: data.pet.gameBest || 0 };
+  });
+
+  ipcMain.on('game:close', () => {
+    const gameWin = ctx.gameWin;
+    if (gameWin && !gameWin.isDestroyed()) gameWin.close();
+  });
+
+  /* ---------------- 外观 ---------------- */
+
+  ipcMain.handle('appearance:get', () => currentAppearance());
+  ipcMain.on('appearance:set', (e, patch) => setAppearance(patch));
+
+  /* ---------------- WorkBuddy 状态桥 ---------------- */
+
+  ipcMain.on('bridge:config', (e, cfg) => {
+    const data = ctx.data;
+    const bridge = ctx.bridge;
+    const cur = data.settings.bridge || {};
+    const host = String((cfg && cfg.host) || cur.host || '192.168.1.8').trim();
+    const port = Number(cfg && cfg.port) || Number(cur.port) || 7451;
+    data.settings.bridge = Object.assign({}, cur, { host, port });
+    saveData();
+    if (bridge) {
+      bridge.setConfig(data.settings.bridge);
+      if (data.settings.bridge.enabled) { bridge.stop(); bridge.start(); }
+    }
+    syncChatConfig();
+    refreshTrayMenu();
+  });
+
+  ipcMain.handle('bridge:check', async () => {
+    const data = ctx.data;
+    const b = data.settings.bridge || {};
+    const host = String(b.host || '192.168.1.8');
+    const port = Number(b.port) || 7451;
+    return probe({ host, port, timeoutMs: 2500 });
+  });
+
+  /* ---------------- 窗口拖动与开关 ---------------- */
+
+  ipcMain.on('drag:start', () => {
+    const petWin = ctx.petWin;
+    if (!petWin) return;
+    const c = screen.getCursorScreenPoint();
+    const b = petWin.getBounds();
+    ctx.dragState = { cx: c.x, cy: c.y, wx: b.x, wy: b.y };
+  });
+
+  ipcMain.on('drag:end', () => {
+    const data = ctx.data;
+    const petWin = ctx.petWin;
+    ctx.dragState = null;
+    if (petWin) {
+      const b = petWin.getBounds();
+      data.settings.petX = b.x;
+      data.settings.petY = b.y;
+      saveData();
+    }
+  });
+
+  ipcMain.on('panel:open', () => openPanel());
+  ipcMain.on('panel:close', () => {
+    const panelWin = ctx.panelWin;
+    if (panelWin) panelWin.close();
+  });
+  ipcMain.on('pet:hide', () => {
+    const petWin = ctx.petWin;
+    if (petWin) petWin.hide();
+  });
+
+  ipcMain.on('pet:context', () => {
+    const tray = ctx.tray;
+    if (tray) tray.popUpContextMenu();
+  });
+
+  /* ---------------- 响铃 ---------------- */
+
+  ipcMain.on('ring:snooze', (e, id) => {
+    const data = ctx.data;
+    const panelWin = ctx.panelWin;
+    const a = data.alarms.find((x) => x.id === id);
+    if (a) { a.snoozeTs = Date.now() + 5 * 60000; saveData(); }
+    dismissRing();
+    if (panelWin) panelWin.webContents.send('state:changed');
+  });
+
+  ipcMain.on('ring:dismiss', () => dismissRing());
+
+  /* ---------------- 退出 ---------------- */
+
+  ipcMain.on('app:quit', () => { app.isQuitting = true; app.quit(); });
+}
+
+module.exports = { registerIpc, SKIN_DIR };
