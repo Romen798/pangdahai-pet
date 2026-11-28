@@ -471,6 +471,23 @@ check('番茄钟 1.2：两个设置项、三个按钮、能存计时、能画柱
   host.unload('focus-timer');   // 插件开的是真 interval，用完必须关掉
 });
 
+check('喝水提醒：三个设置、三个按钮，喝一杯能记上并刷柱图', () => {
+  const dir = path.join(ROOT, 'plugins', 'water-reminder');
+  const r = mod.readManifest(dir, { hostVersion: '1.0.0' });
+  assert.strictEqual(r.ok, true, r.errors.join(';'));
+  const box = {};
+  const cfg = {};
+  const { host } = newHost(box, cfg);
+  assert.strictEqual(host.load(dir).ok, true);
+  const p = host.list()[0];
+  assert.deepStrictEqual(p.commands.map((c) => c.id), ['drink', 'snooze', 'today']);
+  assert.deepStrictEqual(p.settings.map((s) => [s.key, s.value]), [['intervalMin', 60], ['cupMl', 250], ['goalMl', 2000]]);
+  assert.deepStrictEqual(host.invoke('water-reminder', 'drink'), { ok: true, result: '今天 1 杯 · 250 / 2000 ml。' });
+  assert.strictEqual(box['water-reminder'].water.ml, 250);
+  assert.deepStrictEqual(host.list()[0].bars, [{ label: new Date().toISOString().slice(5, 10), value: 250 }]);
+  host.unload('water-reminder');   // 插件开的是真 interval，用完必须关掉
+});
+
 fs.rmSync(tmp2, { recursive: true, force: true });
 
 console.log('\n---- ' + pass + ' passed, ' + fails.length + ' failed ----');
