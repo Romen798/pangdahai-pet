@@ -6,7 +6,13 @@
 'use strict';
 
 const assert = require('assert');
-const { _createReminder } = require('../plugins/water-reminder');
+const { _createReminder, LINES } = require('../plugins/water-reminder');
+
+// 台词按池子校验：填上占位符后落在池子里就算对
+function inPool(pool, text, args) {
+  const filled = LINES[pool].map((t) => t.replace(/\{(\w+)\}/g, (m, k) => (args && args[k] != null ? args[k] : m)));
+  return filled.indexOf(text) >= 0;
+}
 
 let pass = 0;
 const fails = [];
@@ -71,7 +77,7 @@ check('没到间隔不喊；过了间隔才喊，并挂一条喝水徽标', () =
   b.advance(2 * 60000);
   b.r.tick();
   assert.strictEqual(b.says.length, 1);
-  assert.ok(b.says[0].text.indexOf('该喝水了') >= 0, b.says[0].text);
+  assert.ok(inPool('due', b.says[0].text, { today: '今天 0 杯 · 0 / 2000 ml。' }), b.says[0].text);
   assert.ok(b.says[0].text.indexOf('0 / 2000 ml') >= 0, b.says[0].text);
   assert.deepStrictEqual(b.badges[0], { kind: 'wait', label: '喝水 0/2000 ml', ttlMs: 60000 });
 });
@@ -82,7 +88,7 @@ check('喝一杯：毫升和杯数都加，柱图跟着变，说一句人话', (
   assert.strictEqual(b.r.cups, 1);
   assert.strictEqual(b.r.ml, 250);
   assert.strictEqual(text, '今天 1 杯 · 250 / 2000 ml。');
-  assert.strictEqual(b.says[0].text, '记上了，今天 1 杯 · 250 / 2000 ml。');
+  assert.ok(inPool('drink', b.says[0].text, { today: '今天 1 杯 · 250 / 2000 ml。' }), b.says[0].text);
   assert.deepStrictEqual(b.bars[b.bars.length - 1], [{ label: '11-28', value: 250 }]);
   assert.strictEqual(b.st.all().water.ml, 250);
 });
@@ -100,7 +106,8 @@ check('到目标就恭喜一次，之后不再提醒', () => {
   b.advance(120 * 60000);
   b.r.drink();
   assert.strictEqual(b.r.ml, 500);
-  assert.ok(b.says[0].text.indexOf('目标喝够了') >= 0, b.says[0].text);
+  assert.ok(inPool('goal', b.says[b.says.length - 1].text, { ml: (b.says[b.says.length - 1].text.match(/\d+(?= ml)/) || [])[0] }), b.says[b.says.length - 1].text);
+  assert.ok(b.says[b.says.length - 1].text.length <= 60, '台词不超 60 字：' + b.says[b.says.length - 1].text);
   const before = b.says.length;
   b.advance(120 * 60000);
   b.r.tick();
@@ -110,7 +117,7 @@ check('到目标就恭喜一次，之后不再提醒', () => {
 check('延后 10 分：10 分钟内不喊，过了才喊', () => {
   const b = bench({ water: { v: 1, date: '2026-11-28', ml: 0, cups: 0, history: [{ date: '2026-11-28', ml: 0 }], lastAt: 1 } });
   b.advance(120 * 60000);
-  assert.strictEqual(b.r.snooze(), '好，10 分钟后再喊你');
+  assert.ok(inPool('snooze', b.r.snooze()), b.r.snooze());
   b.r.tick();
   assert.strictEqual(b.says.length, 0);
   b.advance(10 * 60000 + 1000);
