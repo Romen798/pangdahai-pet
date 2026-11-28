@@ -21,6 +21,31 @@ check('合并池：默认/自定义缺一个也不炸', () => {
   assert.deepStrictEqual(L.mergePool(null, ['嗯。']), ['嗯。']);
   assert.deepStrictEqual(L.mergePool(['在呢。'], null), ['在呢。']);
 });
+check('挑台词：最近 2 句冷却，池子 4 句也不撞', () => {
+  let recent = [];
+  for (let i = 0; i < 40; i++) {
+    const p = L.pickLine(['a', 'b', 'c', 'd'], recent, 2);
+    assert.ok(recent.indexOf(p.text) < 0, '第 ' + i + ' 次撞上了冷却中的句子：' + p.text);
+    assert.ok(['a', 'b', 'c', 'd'].indexOf(p.text) >= 0);
+    recent = p.recent;
+  }
+  assert.strictEqual(recent.length, 2);
+});
+check('挑台词：池子只有 2 句就交替，只有 1 句也不炸', () => {
+  let recent = [];
+  const seen = [];
+  for (let i = 0; i < 10; i++) {
+    const p = L.pickLine(['a', 'b'], recent, 2);
+    seen.push(p.text);
+    recent = p.recent;
+  }
+  for (let i = 1; i < seen.length; i++) assert.notStrictEqual(seen[i], seen[i - 1]);
+  const one = L.pickLine(['only'], [], 2);
+  assert.strictEqual(one.text, 'only');
+  assert.deepStrictEqual(one.recent, ['only']);
+  const none = L.pickLine([], ['x'], 2);
+  assert.strictEqual(none.text, '');
+});
 check('加一句：成功、去重、场景独立', () => {
   const r = L.addLine({}, 'happy', '舒服');
   assert.strictEqual(r.ok, true);

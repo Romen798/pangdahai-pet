@@ -5,6 +5,7 @@ const MAX_PER_SCENE = 8;      // 一个场景最多加 8 句，再多就不是�
 const MAX_CHARS = 60;         // 和 say 的上限对齐，超了会被截断，不如直接拒
 const MAX_SCOPES = 20;        // 备份导入的 scope 上限，防止手滑粘进来一大坨
 const MAX_BACKUP_LINES = 400; // 整库备份的总行数上限
+const DEFAULT_COOLDOWN = 2;   // 刚说过的 2 句先冷却，别刚说完又撞上
 const SCOPE_RE = /^[a-z0-9][a-z0-9-]{0,23}$/i;
 
 const PET_SCENES = [
@@ -63,6 +64,25 @@ function mergePool(defaults, custom) {
     if (out.indexOf(t) < 0) out.push(t);
   }
   return out;
+}
+
+// 从池子里挑一句，避开最近 cooldown 句；池子太小被避空时，至少避开上一句。
+// 返回 { text, recent }，recent 由调用方按场景存着，下一次再传回来。
+function pickLine(pool, recent, cooldown) {
+  const list = (Array.isArray(pool) ? pool : []).map(clean).filter(Boolean);
+  if (!list.length) return { text: '', recent: [] };
+  const keep = Math.max(0, Math.min(8, Number(cooldown) || 0));
+  const hist = (Array.isArray(recent) ? recent : []).filter((x) => typeof x === 'string');
+  const avoid = new Set(keep ? hist.slice(-keep) : []);
+  let candidates = list.filter((t) => !avoid.has(t));
+  if (!candidates.length) {
+    const last = hist[hist.length - 1];
+    candidates = list.filter((t) => t !== last);
+  }
+  if (!candidates.length) candidates = list;
+  const text = candidates[Math.floor(Math.random() * candidates.length)];
+  const next = keep ? hist.concat([text]).slice(-keep) : [];
+  return { text, recent: next };
 }
 
 function addLine(map, scene, text) {
@@ -175,6 +195,8 @@ exports.TALK_SCENES = TALK_SCENES;
 exports.clean = clean;
 exports.normalizeMap = normalizeMap;
 exports.mergePool = mergePool;
+exports.pickLine = pickLine;
+exports.DEFAULT_COOLDOWN = DEFAULT_COOLDOWN;
 exports.addLine = addLine;
 exports.addLines = addLines;
 exports.removeLine = removeLine;
