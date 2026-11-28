@@ -701,7 +701,10 @@ function setAppearance(patch) {
   if (patch.skin !== undefined) data.settings.skin = normalizeSkin(patch.skin);
   if (patch.outfit !== undefined) data.settings.outfit = normalizeOutfit(patch.outfit);
   saveData();
-  if (petWin && !petWin.isDestroyed()) petWin.webContents.send('appearance', currentAppearance());
+  const look = currentAppearance();
+  if (petWin && !petWin.isDestroyed()) petWin.webContents.send('appearance', look);
+  // 面板也订阅了 onAppearance（panel.js loadLook 之后那行），只发桌宠会让它拿不到新状态
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('appearance', look);
   if (refreshTrayMenu) refreshTrayMenu();
 }
 
