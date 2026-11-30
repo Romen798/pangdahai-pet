@@ -14,45 +14,68 @@ permissions:
 jobs:
   release:
     name: 打包并发布
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: 拉取代码
         uses: actions/checkout@v4
 
       - name: 决定版本号
         id: ver
+        shell: pwsh
         run: |
-          set -e
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            V="${GITHUB_REF_NAME}"
-          else
-            V="$(tr -d ' \r\n' < .release-request)"
-          fi
-          if [ -z "$V" ]; then
-            echo "版本号为空，检查 .release-request"
-            exit 1
-          fi
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "本次发布：$V"
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $v = $env:GITHUB_REF_NAME
+          } else {
+            $v = (Get-Content -LiteralPath '.release-request' -Raw).Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) { throw '版本号为空，检查 .release-request' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "本次发布：$v"
 
-      - name: 打包 app
-        env:
-          VER: ${{ steps.ver.outputs.version }}
+      - name: 打源码包
+        shell: pwsh
         run: |
-          set -e
-          mkdir -p dist/pangdahai-pet
-          cp -r app dist/pangdahai-pet/app
-          cp README.md CONTRIBUTING.md dist/pangdahai-pet/
-          cd dist
-          zip -r "../pangdahai-pet-${VER}.zip" pangdahai-pet
-          ls -lh "../pangdahai-pet-${VER}.zip"
+          $v = '${{ steps.ver.outputs.version }}'
+          New-Item -ItemType Directory -Force -Path dist/src/pangdahai-pet | Out-Null
+          Copy-Item -LiteralPath app -Destination dist/src/pangdahai-pet/app -Recurse
+          Copy-Item -LiteralPath README.md,CONTRIBUTING.md -Destination dist/src/pangdahai-pet/
+          tar.exe -a -c -f "pangdahai-pet-$v-src.zip" -C dist/src pangdahai-pet
+          Get-Item "pangdahai-pet-$v-src.zip" | Select-Object Name,Length
+
+      - name: 下载 Electron 运行时
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/electron/electron/releases/download/v31.7.7/electron-v31.7.7-win32-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile electron.zip
+          Expand-Archive -LiteralPath electron.zip -DestinationPath dist/runtime -Force
+
+      - name: 组装免安装一键包
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $pkg = "dist/pkg/pangdahai-pet-$v"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item -LiteralPath app -Destination (Join-Path $pkg 'app') -Recurse
+          Copy-Item -LiteralPath dist/runtime -Destination (Join-Path $pkg 'runtime') -Recurse
+          Copy-Item -LiteralPath 'start.vbs','启动桌宠.bat','启动桌宠.vbs','README.md' -Destination $pkg
+          tar.exe -a -c -f "pangdahai-pet-$v-win64.zip" -C dist/pkg "pangdahai-pet-$v"
+          Get-Item "pangdahai-pet-$v-win64.zip" | Select-Object Name,Length
 
       - name: 创建 Release 并上传附件
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
           name: 大肥鲸 ${{ steps.ver.outputs.version }}
-          files: pangdahai-pet-${{ steps.ver.outputs.version }}.zip
+          body: |
+            Windows 透明置顶桌宠「大肥鲸」。
+
+            - `pangdahai-pet-*-win64.zip`：免安装绿色包，解压后双击 `启动桌宠.bat`，会安装到 `%LOCALAPPDATA%\DshPet` 并启动。
+            - `pangdahai-pet-*-src.zip`：只含 app 源码，供开发调试。
+
+            内含 Electron 31.7.7 运行时，目标机器无需安装 Node.js。
+          files: |
+            pangdahai-pet-${{ steps.ver.outputs.version }}-src.zip
+            pangdahai-pet-${{ steps.ver.outputs.version }}-win64.zip
           generate_release_notes: true
           draft: false
           prerelease: false
